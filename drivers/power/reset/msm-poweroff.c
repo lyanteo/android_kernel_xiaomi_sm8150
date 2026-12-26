@@ -3,6 +3,10 @@
  * Copyright (c) 2013-2020, The Linux Foundation. All rights reserved.
  */
 
+#include <linux/proc_fs.h>
+#include <linux/uaccess.h>
+#include <linux/workqueue.h>
+#include <linux/reboot.h>
 #include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/init.h>
@@ -57,7 +61,7 @@ static struct nvmem_cell *nvmem_cell;
  * There is no API from TZ to re-enable the registers.
  * So the SDI cannot be re-enabled when it already by-passed.
  */
-static int download_mode = 1;
+static int download_mode = 0;
 static struct kobject dload_kobj;
 
 static int in_panic;
@@ -396,6 +400,55 @@ void msm_set_restart_mode(int mode)
 EXPORT_SYMBOL(msm_set_restart_mode);
 
 
+/* HIRATEAM: pengaman kernel percobaan, lihat kernel/k54/tambal.py */
+#define HIRA_BATAS 240
+static bool hira_nyala;
+static void hira_alasan(u8 r)
+{
+	if (nvmem_cell)
+		nvmem_cell_write(nvmem_cell, &r, sizeof(r));
+	else
+		qpnp_pon_set_restart_reason((enum pon_restart_reason)r);
+	if (restart_reason)
+		__raw_writel(r == PON_RESTART_REASON_RECOVERY ? 0x77665502 : 0x77665501, restart_reason);
+}
+
+static void hira_lewat(struct work_struct *w)
+{
+	if (hira_nyala)
+		return;
+	pr_emerg("HIRATEAM: Android belum menyala setelah %d detik, ke recovery\n", HIRA_BATAS);
+	kernel_restart("recovery");
+}
+static DECLARE_DELAYED_WORK(hira_kerja, hira_lewat);
+
+static ssize_t hira_tulis(struct file *f, const char __user *u, size_t n, loff_t *o)
+{
+	char c;
+
+	if (!n || get_user(c, u))
+		return -EFAULT;
+	if (c == '1' && !hira_nyala) {
+		hira_nyala = true;
+		cancel_delayed_work(&hira_kerja);
+		hira_alasan(PON_RESTART_REASON_UNKNOWN);
+		pr_info("HIRATEAM: Android menyala, pengaman dilepas\n");
+	}
+	return n;
+}
+static const struct file_operations hira_ops = {
+	.owner = THIS_MODULE,
+	.write = hira_tulis,
+};
+
+static void hira_pasang(void)
+{
+	hira_alasan(PON_RESTART_REASON_RECOVERY);
+	schedule_delayed_work(&hira_kerja, HIRA_BATAS * HZ);
+	if (!proc_create("hira_nyala", 0200, NULL, &hira_ops))
+		pr_err("HIRATEAM: /proc/hira_nyala gagal dibuat\n");
+}
+
 static void msm_restart_prepare(const char *cmd)
 {
 	bool need_warm_reset = false;
@@ -404,6 +457,9 @@ static void msm_restart_prepare(const char *cmd)
 	 * Write download mode flags if restart_mode says so
 	 * Kill download mode if master-kill switch is set
 	 */
+
+	if (!hira_nyala && !(cmd && (!strncmp(cmd, "bootloader", 10) || !strncmp(cmd, "edl", 3))))
+		cmd = "recovery";
 
 	if (cmd != NULL && !strcmp(cmd, "qcom_dload"))
 		restart_mode = RESTART_DLOAD;
@@ -513,6 +569,7 @@ static void do_msm_poweroff(void)
 {
 	pr_notice("Powering off the SoC\n");
 
+	hira_alasan(PON_RESTART_REASON_UNKNOWN);
 	set_dload_mode(0);
 	qpnp_pon_system_pwr_off(PON_POWER_OFF_SHUTDOWN);
 
@@ -571,6 +628,7 @@ static int msm_restart_probe(struct platform_device *pdev)
 
 	force_warm_reboot = of_property_read_bool(dev->of_node,
 						"qcom,force-warm-reboot");
+	hira_pasang();
 
 	return 0;
 
