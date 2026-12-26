@@ -13,10 +13,10 @@ Image.gz, dtb.gz, vayu-sm8150-overlay.dtbo. Hasil ini belum berupa ZIP siap flas
 - node baterai, charger, top_app, dan wakelocks yang dicari MIUI
 - perintah WiFi Aware lama, supaya Android tidak mengulang tanpa henti
 - RAM dan L3 bisa turun kecepatannya saat santai
-- pengaman: kalau Android belum menyala dalam 240 detik, HP masuk recovery
+- pengaman untuk tes, bawaannya mati (lihat bawah)
 
-## Penting
-Pengaman dilepas saat ROM menulis angka 1 ke /proc/hira_nyala setelah menyala.
-ROM yang tidak melakukannya akan masuk recovery setelah 4 menit, meskipun sudah menyala normal.
+## Pengaman tes
+Bawaannya mati. Tambahkan `hira_guard=240` ke cmdline boot untuk menyalakannya: kalau dalam 240 detik
+tidak ada yang menulis 1 ke /proc/hira_nyala, HP masuk recovery.
 
 Konfigurasi tambahan: arch/arm64/configs/vendor/xiaomi/hira-vayu.config

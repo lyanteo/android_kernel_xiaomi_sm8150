@@ -400,9 +400,23 @@ void msm_set_restart_mode(int mode)
 EXPORT_SYMBOL(msm_set_restart_mode);
 
 
-/* HIRATEAM: pengaman kernel percobaan, lihat kernel/k54/tambal.py */
-#define HIRA_BATAS 240
-static bool hira_nyala;
+/*
+ * HIRATEAM: boot guard for test builds, off by default.
+ * hira_guard=<seconds> on the kernel command line reboots to recovery unless
+ * 1 is written to /proc/hira_nyala within that time.
+ */
+static unsigned int hira_guard;
+static bool hira_nyala = true;
+
+static int __init hira_guard_setup(char *str)
+{
+	if (kstrtouint(str, 0, &hira_guard))
+		hira_guard = 0;
+	hira_nyala = !hira_guard;
+	return 1;
+}
+__setup("hira_guard=", hira_guard_setup);
+
 static void hira_alasan(u8 r)
 {
 	if (nvmem_cell)
@@ -417,7 +431,7 @@ static void hira_lewat(struct work_struct *w)
 {
 	if (hira_nyala)
 		return;
-	pr_emerg("HIRATEAM: Android belum menyala setelah %d detik, ke recovery\n", HIRA_BATAS);
+	pr_emerg("HIRATEAM: Android belum menyala setelah %d detik, ke recovery\n", hira_guard);
 	kernel_restart("recovery");
 }
 static DECLARE_DELAYED_WORK(hira_kerja, hira_lewat);
@@ -443,8 +457,10 @@ static const struct file_operations hira_ops = {
 
 static void hira_pasang(void)
 {
+	if (!hira_guard)
+		return;
 	hira_alasan(PON_RESTART_REASON_RECOVERY);
-	schedule_delayed_work(&hira_kerja, HIRA_BATAS * HZ);
+	schedule_delayed_work(&hira_kerja, hira_guard * HZ);
 	if (!proc_create("hira_nyala", 0200, NULL, &hira_ops))
 		pr_err("HIRATEAM: /proc/hira_nyala gagal dibuat\n");
 }
