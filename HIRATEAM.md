@@ -8,7 +8,7 @@ Actions > Rakit kernel 5.4 vayu > Run workflow. Hasil ada di bagian Artifacts:
 Image.gz, dtb.gz, vayu-sm8150-overlay.dtbo. Hasil ini belum berupa ZIP siap flash.
 
 ## Yang ditambah
-- KernelSU-Next v1.0.9
+- KernelSU-Next v3.4.0-legacy, kait langsung di source (bukan kprobes). Aplikasinya harus v3.4.0 (33294)
 - sdcardfs untuk memori internal Android 10
 - node baterai, charger, top_app, dan wakelocks yang dicari MIUI
 - perintah WiFi Aware lama, supaya Android tidak mengulang tanpa henti

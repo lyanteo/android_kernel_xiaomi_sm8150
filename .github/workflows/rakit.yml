@@ -1,6 +1,8 @@
 name: Rakit kernel 5.4 vayu
 on:
   workflow_dispatch:
+  push:
+    branches: [ksu-3.4]
 permissions:
   contents: read
 jobs:
@@ -43,7 +45,9 @@ jobs:
         run: |
           cd k; mkdir -p $HOME/cw; ln -sf /usr/bin/ccache $HOME/cw/clang; export CCACHE_PATH=$HOME/tc54/bin PATH=$HOME/cw:$HOME/tc54/bin:$PATH
           set -o pipefail
-          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CROSS_COMPILE_ARM32=arm-linux-gnueabi- > ../rakit.log 2>&1 && R=0 || R=$?
+          # header SELinux harus ada dulu sebelum KernelSU dikompilasi
+          make -s -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CROSS_COMPILE_ARM32=arm-linux-gnueabi- security/selinux/ > ../rakit.log 2>&1
+          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CROSS_COMPILE_ARM32=arm-linux-gnueabi- >> ../rakit.log 2>&1 && R=0 || R=$?
           grep -nE "error:|Error [0-9]|undefined (symbol|reference)" ../rakit.log | head -60 || true; ccache -s | head -8 || true; exit $R
       - name: Kemas
         if: always()
@@ -58,6 +62,12 @@ jobs:
           fi
           cp k/out/.config hasil/config; grep -nE "error:|Error [0-9]|undefined (symbol|reference)" rakit.log | head -80 > hasil/error.txt; tail -200 rakit.log > hasil/akhir.log
           find hasil -size 0 -delete; ls -l hasil
+      - name: Aplikasi KernelSU-Next
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view v3.4.0 -R KernelSU-Next/KernelSU-Next --json assets -q '.assets[].name' | grep -i apk
+          mkdir -p apk; gh release download v3.4.0 -R KernelSU-Next/KernelSU-Next -p '*.apk' -D apk; sha256sum apk/*
+          cp -r apk hasil/
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: kernel-54-vayu, path: hasil }
