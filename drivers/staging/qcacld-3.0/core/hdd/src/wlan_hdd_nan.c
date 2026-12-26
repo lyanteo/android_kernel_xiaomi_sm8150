@@ -118,6 +118,41 @@ int wlan_hdd_cfg80211_nan_ext_request(struct wiphy *wiphy,
 	return errno;
 }
 
+static int __wlan_hdd_cfg80211_nan_request(struct wiphy *wiphy,
+					   struct wireless_dev *wdev,
+					   const void *data, int data_len)
+{
+	struct hdd_context *hdd_ctx = wiphy_priv(wiphy);
+	int ret;
+
+	ret = wlan_hdd_validate_context(hdd_ctx);
+	if (ret)
+		return ret;
+	if (QDF_GLOBAL_FTM_MODE == hdd_get_conparam() ||
+	    !wlan_hdd_nan_is_supported(hdd_ctx))
+		return -EPERM;
+	if (!data || data_len <= 0 || data_len > SZ_4K)
+		return -EINVAL;
+
+	return os_if_process_nan_raw_req(hdd_ctx->psoc, data, data_len);
+}
+
+int wlan_hdd_cfg80211_nan_request(struct wiphy *wiphy,
+				  struct wireless_dev *wdev,
+				  const void *data, int data_len)
+{
+	struct osif_psoc_sync *psoc_sync;
+	int errno;
+
+	errno = osif_psoc_sync_op_start(wiphy_dev(wiphy), &psoc_sync);
+	if (errno)
+		return errno;
+	errno = __wlan_hdd_cfg80211_nan_request(wiphy, wdev, data, data_len);
+	osif_psoc_sync_op_stop(psoc_sync);
+
+	return errno;
+}
+
 void hdd_nan_concurrency_update(void)
 {
 	struct hdd_context *hdd_ctx = cds_get_context(QDF_MODULE_ID_HDD);

@@ -2607,6 +2607,24 @@ static int os_if_process_nan_enable_req(struct wlan_objmgr_psoc *psoc,
 	return qdf_status_to_os_return(status);
 }
 
+int os_if_process_nan_raw_req(struct wlan_objmgr_psoc *psoc, const void *data, int data_len)
+{
+	struct nan_generic_req *nan_req;
+	QDF_STATUS status;
+
+	nan_req = qdf_mem_malloc(sizeof(*nan_req) + data_len);
+	if (!nan_req)
+		return -ENOMEM;
+
+	nan_req->psoc = psoc;
+	nan_req->params.request_data_len = data_len;
+	qdf_mem_copy(nan_req->params.request_data, data, data_len);
+	status = ucfg_nan_discovery_req(nan_req, NAN_GENERIC_REQ);
+	qdf_mem_free(nan_req);
+
+	return qdf_status_to_os_return(status);
+}
+
 int os_if_process_nan_req(struct wlan_objmgr_psoc *psoc, uint8_t vdev_id,
 			  const void *data, int data_len)
 {

@@ -50,7 +50,22 @@ int wlan_hdd_cfg80211_nan_ext_request(struct wiphy *wiphy,
 				      const void *data,
 				      int data_len);
 
+/* HIRATEAM: perintah NAN lama, isinya diteruskan apa adanya ke firmware */
+int wlan_hdd_cfg80211_nan_request(struct wiphy *wiphy,
+				  struct wireless_dev *wdev,
+				  const void *data,
+				  int data_len);
+
 #define FEATURE_NAN_VENDOR_COMMANDS					\
+	{                                                               \
+		.info.vendor_id = QCA_NL80211_VENDOR_ID,                \
+		.info.subcmd = QCA_NL80211_VENDOR_SUBCMD_NAN,           \
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV |                   \
+			 WIPHY_VENDOR_CMD_NEED_NETDEV |                 \
+			 WIPHY_VENDOR_CMD_NEED_RUNNING,                 \
+		.doit = wlan_hdd_cfg80211_nan_request,			\
+		vendor_command_policy(VENDOR_CMD_RAW_DATA, 0)		\
+	},								\
 	{                                                               \
 		.info.vendor_id = QCA_NL80211_VENDOR_ID,                \
 		.info.subcmd = QCA_NL80211_VENDOR_SUBCMD_NAN_EXT,       \
