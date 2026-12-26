@@ -1,0 +1,70 @@
+name: Rakit kernel 5.4 vayu
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 170
+    env:
+      CCACHE_DIR: /home/runner/.ccache
+      CCACHE_MAXSIZE: 4G
+      CCACHE_COMPILERCHECK: content
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: k }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            /home/runner/.ccache
+            /home/runner/tc54
+          key: kernel54-${{ github.run_id }}
+          restore-keys: kernel54-
+      - name: Alat
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get -qq update >/dev/null; sudo apt-get -qq install -y bc bison flex libssl-dev libelf-dev cpio lz4 python3 ccache device-tree-compiler gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi >/dev/null
+          if [ ! -x $HOME/tc54/bin/clang ]; then
+            G=https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive
+            for x in refs/heads/master-kernel-build-2021/clang-r416183b refs/heads/android12L-release/clang-r416183b1 refs/heads/android12-release/clang-r416183b1 refs/heads/android13-release/clang-r450784d; do
+              rm -rf $HOME/tc54; mkdir -p $HOME/tc54; if curl -sfL $G/$x.tar.gz | tar xz -C $HOME/tc54 && [ -x $HOME/tc54/bin/clang ]; then echo "$x"; break; fi
+            done
+          fi
+          $HOME/tc54/bin/clang --version | head -1
+      - name: Konfigurasi
+        run: |
+          cd k; export PATH=$HOME/tc54/bin:$PATH; C=arch/arm64/configs; M="make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+          $M vendor/sm8150-qgki_defconfig
+          ARCH=arm64 scripts/kconfig/merge_config.sh -m -O out out/.config $C/vendor/xiaomi/sm8150-common.config $C/vendor/xiaomi/vayu.config $C/vendor/xiaomi/hira-vayu.config | grep -iE "warn|redef" | head -20 || true
+          $M olddefconfig
+          grep -E "^CONFIG_(LTO|CFI|KSU|KPROBES|ASHMEM|ION|ANDROID_BINDERFS|MACH_XIAOMI|QCA_CLD|PSTORE|LOCALVERSION|TOUCHSCREEN_NT|BUILD_ARM64|PANIC_TIMEOUT|SDCARD_FS|CONFIGFS_FS)" out/.config; grep -c "=m$" out/.config || true
+      - name: Rakit
+        run: |
+          cd k; mkdir -p $HOME/cw; ln -sf /usr/bin/ccache $HOME/cw/clang; export CCACHE_PATH=$HOME/tc54/bin PATH=$HOME/cw:$HOME/tc54/bin:$PATH
+          set -o pipefail
+          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CROSS_COMPILE_ARM32=arm-linux-gnueabi- > ../rakit.log 2>&1 && R=0 || R=$?
+          grep -nE "error:|Error [0-9]|undefined (symbol|reference)" ../rakit.log | head -60 || true; ccache -s | head -8 || true; exit $R
+      - name: Kemas
+        if: always()
+        run: |
+          set +e; mkdir -p hasil; B=k/out/arch/arm64/boot
+          if [ -f $B/Image ]; then
+            gzip -9c $B/Image > hasil/Image.gz; strings $B/Image | grep -m1 '^Linux version [0-9]' > hasil/versi.txt
+            find $B/dts -name "*.dtb*" -size +0 | grep -vE "\.(cmd|d)" | sort > hasil/daftar_dtb.txt
+            D=""; for n in sm8150-xiaomi sm8150-v2-xiaomi; do f=$(find $B/dts -name "$n.dtb" | head -1); [ -n "$f" ] && D="$D $f"; done; echo "dtb: $D"; [ -n "$D" ] && cat $D | gzip -9 > hasil/dtb.gz
+            O=$(find $B/dts -name "vayu-sm8150-overlay.dtbo" | head -1); [ -n "$O" ] && cp $O hasil/
+            find k/out -name "*.ko" | sed 's#k/out/##' > hasil/modul.txt
+          fi
+          cp k/out/.config hasil/config; grep -nE "error:|Error [0-9]|undefined (symbol|reference)" rakit.log | head -80 > hasil/error.txt; tail -200 rakit.log > hasil/akhir.log
+          find hasil -size 0 -delete; ls -l hasil
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: kernel-54-vayu, path: hasil }
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            /home/runner/.ccache
+            /home/runner/tc54
+          key: kernel54-${{ github.run_id }}
