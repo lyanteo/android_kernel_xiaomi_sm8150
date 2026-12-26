@@ -14,6 +14,7 @@
 #include <linux/suspend.h>
 #include <linux/seq_file.h>
 #include <linux/debugfs.h>
+#include <linux/proc_fs.h>
 #include <linux/pm_wakeirq.h>
 #include <linux/irq.h>
 #include <linux/irqdesc.h>
@@ -1214,3 +1215,50 @@ static int __init wakeup_sources_debugfs_init(void)
 }
 
 postcore_initcall(wakeup_sources_debugfs_init);
+
+/* HIRATEAM: /proc/wakelocks */
+static int hira_wakelocks_show(struct seq_file *m, void *v)
+{
+	struct wakeup_source *ws;
+	int srcuidx;
+
+	seq_puts(m, "name\tcount\texpire_count\twake_count\tactive_since\ttotal_time\n");
+	srcuidx = srcu_read_lock(&wakeup_srcu);
+	list_for_each_entry_rcu(ws, &wakeup_sources, entry) {
+		unsigned long flags, count;
+		ktime_t total;
+
+		if (!ws->name)
+			continue;
+		spin_lock_irqsave(&ws->lock, flags);
+		count = ws->active_count;
+		total = ws->total_time;
+		if (ws->active)
+			total = ktime_add(total, ktime_sub(ktime_get(), ws->last_time));
+		spin_unlock_irqrestore(&ws->lock, flags);
+		if (count)
+			seq_printf(m, "\"%s\"\t%lu\t0\t0\t0\t%lld\n",
+				   ws->name, count, ktime_to_ns(total));
+	}
+	srcu_read_unlock(&wakeup_srcu, srcuidx);
+	return 0;
+}
+
+static int hira_wakelocks_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, hira_wakelocks_show, NULL);
+}
+
+static const struct file_operations hira_wakelocks_fops = {
+	.open		= hira_wakelocks_open,
+	.read		= seq_read,
+	.llseek		= seq_lseek,
+	.release	= single_release,
+};
+
+static int __init hira_wakelocks_init(void)
+{
+	proc_create("wakelocks", 0444, NULL, &hira_wakelocks_fops);
+	return 0;
+}
+late_initcall(hira_wakelocks_init);

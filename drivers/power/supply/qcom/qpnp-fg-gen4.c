@@ -7043,6 +7043,119 @@ static int fg_gen4_init_iio_psy(struct fg_gen4_chip *chip,
 	return rc;
 }
 
+/* HIRATEAM: node bms seperti di 4.14 */
+static struct fg_gen4_chip *hira_fg_chip(struct device *dev)
+{
+	struct fg_dev *fg = power_supply_get_drvdata(dev_get_drvdata(dev));
+
+	return container_of(fg, struct fg_gen4_chip, fg);
+}
+
+static int hira_fg_baca(struct device *dev, int channel, int *val)
+{
+	struct iio_chan_spec chan = { .channel = channel };
+	int val2 = 0, rc;
+
+	rc = fg_gen4_iio_read_raw(hira_fg_chip(dev)->indio_dev, &chan, val,
+				  &val2, IIO_CHAN_INFO_PROCESSED);
+	return rc < 0 ? rc : 0;
+}
+
+#define HIRA_FG_RO(_nama, _ch)						\
+static ssize_t _nama##_show(struct device *dev,				\
+			    struct device_attribute *attr, char *buf)	\
+{									\
+	int val = 0, rc = hira_fg_baca(dev, _ch, &val);			\
+									\
+	return rc ? rc : scnprintf(buf, PAGE_SIZE, "%d\n", val);	\
+}									\
+static struct device_attribute hira_fg_##_nama = __ATTR_RO(_nama)
+
+HIRA_FG_RO(capacity, PSY_IIO_CAPACITY);
+HIRA_FG_RO(temp, PSY_IIO_TEMP);
+HIRA_FG_RO(current_now, PSY_IIO_CURRENT_NOW);
+HIRA_FG_RO(voltage_now, PSY_IIO_VOLTAGE_NOW);
+HIRA_FG_RO(voltage_ocv, PSY_IIO_VOLTAGE_OCV);
+HIRA_FG_RO(charge_counter, PSY_IIO_CHARGE_COUNTER);
+HIRA_FG_RO(charge_full, PSY_IIO_CHARGE_FULL);
+HIRA_FG_RO(charge_full_design, PSY_IIO_CHARGE_FULL_DESIGN);
+HIRA_FG_RO(resistance, PSY_IIO_RESISTANCE);
+HIRA_FG_RO(resistance_id, PSY_IIO_RESISTANCE_ID);
+HIRA_FG_RO(soc_decimal, PSY_IIO_SOC_DECIMAL);
+HIRA_FG_RO(soc_decimal_rate, PSY_IIO_SOC_DECIMAL_RATE);
+HIRA_FG_RO(fastcharge_mode, PSY_IIO_FASTCHARGE_MODE);
+
+static ssize_t cycle_count_show(struct device *dev,
+				struct device_attribute *attr, char *buf)
+{
+	int val = 0, rc = hira_fg_baca(dev, PSY_IIO_CYCLE_COUNT, &val);
+
+	return rc ? rc : scnprintf(buf, PAGE_SIZE, "%d\n", val);
+}
+
+static ssize_t cycle_count_store(struct device *dev,
+				 struct device_attribute *attr,
+				 const char *buf, size_t count)
+{
+	int val, rc = kstrtoint(buf, 0, &val);
+
+	if (!rc)
+		rc = val < 0 ? -EINVAL :
+			set_cycle_count(hira_fg_chip(dev)->counter, val);
+	return rc < 0 ? rc : count;
+}
+static struct device_attribute hira_fg_cycle_count = __ATTR_RW(cycle_count);
+
+/* soh diisi dari ruang pengguna; sebelum itu dihitung dari kapasitas terukur */
+static ssize_t soh_show(struct device *dev, struct device_attribute *attr,
+			char *buf)
+{
+	int val = hira_fg_chip(dev)->soh, penuh = 0, desain = 0;
+
+	if (val < 0 && !hira_fg_baca(dev, PSY_IIO_CHARGE_FULL, &penuh) &&
+	    !hira_fg_baca(dev, PSY_IIO_CHARGE_FULL_DESIGN, &desain) &&
+	    desain > 0)
+		val = min_t(int, 100, div_s64((s64)penuh * 100, desain));
+	return scnprintf(buf, PAGE_SIZE, "%d\n", val);
+}
+
+static ssize_t soh_store(struct device *dev, struct device_attribute *attr,
+			 const char *buf, size_t count)
+{
+	struct fg_gen4_chip *chip = hira_fg_chip(dev);
+	int val, rc = kstrtoint(buf, 0, &val);
+
+	if (rc)
+		return rc;
+	if (val < 0 || val > 100)
+		return -EINVAL;
+	chip->soh = val;
+	if (chip->sp)
+		soh_profile_update(chip->sp, chip->soh);
+	return count;
+}
+static struct device_attribute hira_fg_soh = __ATTR_RW(soh);
+
+static ssize_t hira_tipe_show(struct device *dev,
+			      struct device_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%s\n",
+			 fg_get_battery_type(&hira_fg_chip(dev)->fg));
+}
+static struct device_attribute hira_fg_tipe = __ATTR(battery_type, 0444, hira_tipe_show, NULL);
+
+static struct attribute *hira_fg_attrs[] = {
+	&hira_fg_capacity.attr, &hira_fg_temp.attr,
+	&hira_fg_current_now.attr, &hira_fg_voltage_now.attr,
+	&hira_fg_voltage_ocv.attr, &hira_fg_charge_counter.attr,
+	&hira_fg_charge_full.attr, &hira_fg_charge_full_design.attr,
+	&hira_fg_resistance.attr, &hira_fg_resistance_id.attr,
+	&hira_fg_soc_decimal.attr, &hira_fg_soc_decimal_rate.attr,
+	&hira_fg_fastcharge_mode.attr, &hira_fg_cycle_count.attr,
+	&hira_fg_soh.attr, &hira_fg_tipe.attr, NULL,
+};
+ATTRIBUTE_GROUPS(hira_fg);
+
 static int fg_gen4_probe(struct platform_device *pdev)
 {
 	struct fg_gen4_chip *chip;
@@ -7212,6 +7325,7 @@ static int fg_gen4_probe(struct platform_device *pdev)
 
 	/* Register the power supply */
 	fg_psy_cfg.drv_data = fg;
+	fg_psy_cfg.attr_grp = hira_fg_groups;
 	fg_psy_cfg.of_node = fg->dev->of_node;
 	fg->fg_psy = devm_power_supply_register(fg->dev, &fg_psy_desc,
 			&fg_psy_cfg);

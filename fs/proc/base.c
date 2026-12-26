@@ -3140,6 +3140,42 @@ out:
 	return err < 0 ? err : count;
 }
 
+/* HIRATEAM: MIUI top_app */
+#define HIRA_TOP_APP_NS (800ULL * NSEC_PER_MSEC)
+static ssize_t proc_top_app_write(struct file *file, const char __user *buf,
+				  size_t count, loff_t *ppos)
+{
+	struct task_struct *task;
+	char c;
+
+	if (!count)
+		return 0;
+	if (!capable(CAP_SYS_NICE))
+		return -EPERM;
+	if (get_user(c, buf))
+		return -EFAULT;
+	task = get_proc_task(file_inode(file));
+	if (!task)
+		return -ESRCH;
+	if (c == '1') {
+		if (!task->wts.boost) {
+			task->wts.boost_expires = sched_clock() + HIRA_TOP_APP_NS;
+			task->wts.boost_period = HIRA_TOP_APP_NS;
+			task->wts.boost = 1;
+		}
+	} else if (task->wts.boost == 1 && task->wts.boost_period == HIRA_TOP_APP_NS) {
+		task->wts.boost = 0;
+		task->wts.boost_period = 0;
+	}
+	put_task_struct(task);
+	return count;
+}
+
+static const struct file_operations proc_top_app_operations = {
+	.write		= proc_top_app_write,
+	.llseek		= noop_llseek,
+};
+
 static const struct file_operations proc_task_boost_enabled_operations = {
 	.read       = proc_sched_task_boost_read,
 	.write      = proc_sched_task_boost_write,
@@ -3347,6 +3383,7 @@ static const struct pid_entry tgid_base_stuff[] = {
 				proc_pid_sched_init_task_load_operations),
 	REG("sched_group_id", 00666, proc_pid_sched_group_id_operations),
 	REG("sched_boost", 0666,  proc_task_boost_enabled_operations),
+	REG("top_app", 0222, proc_top_app_operations),
 	REG("sched_boost_period_ms", 0666, proc_task_boost_period_operations),
 	REG("sched_low_latency", 00666, proc_pid_sched_low_latency_operations),
 #endif

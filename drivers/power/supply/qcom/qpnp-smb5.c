@@ -1362,12 +1362,137 @@ static const struct power_supply_desc usb_psy_desc = {
 	.property_is_writeable = smb5_usb_prop_is_writeable,
 };
 
+/* HIRATEAM: node usb dan battery seperti di 4.14 */
+static struct smb_charger *hira_usb_chg(struct device *dev)
+{
+	struct smb5 *chip = power_supply_get_drvdata(dev_get_drvdata(dev));
+
+	return &chip->chg;
+}
+
+static const char *hira_tipe_cas(int t)
+{
+	switch (t) {
+	case POWER_SUPPLY_TYPE_USB: return "USB";
+	case POWER_SUPPLY_TYPE_USB_DCP: return "USB_DCP";
+	case POWER_SUPPLY_TYPE_USB_CDP: return "USB_CDP";
+	case POWER_SUPPLY_TYPE_USB_ACA: return "USB_ACA";
+	case POWER_SUPPLY_TYPE_USB_TYPE_C: return "USB_C";
+	case POWER_SUPPLY_TYPE_USB_PD: return "USB_PD";
+	case POWER_SUPPLY_TYPE_USB_PD_DRP: return "USB_PD_DRP";
+	case QTI_POWER_SUPPLY_TYPE_USB_HVDCP: return "USB_HVDCP";
+	case QTI_POWER_SUPPLY_TYPE_USB_HVDCP_3: return "USB_HVDCP_3";
+	case QTI_POWER_SUPPLY_TYPE_USB_HVDCP_3P5: return "USB_HVDCP_3P5";
+	case QTI_POWER_SUPPLY_TYPE_USB_FLOAT: return "USB_FLOAT";
+	default: return "Unknown";
+	}
+}
+
+static ssize_t real_type_show(struct device *dev,
+			      struct device_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%s\n",
+			 hira_tipe_cas(hira_usb_chg(dev)->real_charger_type));
+}
+static struct device_attribute hira_usb_real_type = __ATTR_RO(real_type);
+
+static ssize_t typec_mode_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	const char *s;
+	int val = 0, rc;
+
+	rc = smb5_iio_get_prop(hira_usb_chg(dev), PSY_IIO_TYPEC_MODE, &val);
+	if (rc < 0)
+		return rc;
+	switch (val) {
+	case QTI_POWER_SUPPLY_TYPEC_SINK: s = "Sink attached"; break;
+	case QTI_POWER_SUPPLY_TYPEC_SINK_POWERED_CABLE: s = "Powered cable w/ sink"; break;
+	case QTI_POWER_SUPPLY_TYPEC_SINK_DEBUG_ACCESSORY: s = "Debug Accessory"; break;
+	case QTI_POWER_SUPPLY_TYPEC_SINK_AUDIO_ADAPTER: s = "Audio Adapter"; break;
+	case QTI_POWER_SUPPLY_TYPEC_POWERED_CABLE_ONLY: s = "Powered cable w/o sink"; break;
+	case QTI_POWER_SUPPLY_TYPEC_SOURCE_DEFAULT: s = "Source attached (default current)"; break;
+	case QTI_POWER_SUPPLY_TYPEC_SOURCE_MEDIUM: s = "Source attached (medium current)"; break;
+	case QTI_POWER_SUPPLY_TYPEC_SOURCE_HIGH: s = "Source attached (high current)"; break;
+	case QTI_POWER_SUPPLY_TYPEC_NON_COMPLIANT: s = "Non compliant"; break;
+	default: s = "Nothing attached"; break;
+	}
+	return scnprintf(buf, PAGE_SIZE, "%s\n", s);
+}
+static struct device_attribute hira_usb_typec_mode = __ATTR_RO(typec_mode);
+
+#define HIRA_USB_RO(_nama, _ch)						\
+static ssize_t _nama##_show(struct device *dev,				\
+			    struct device_attribute *attr, char *buf)	\
+{									\
+	int val = 0, rc;						\
+									\
+	rc = smb5_iio_get_prop(hira_usb_chg(dev), _ch, &val);		\
+	return rc < 0 ? rc : scnprintf(buf, PAGE_SIZE, "%d\n", val);	\
+}									\
+static struct device_attribute hira_usb_##_nama = __ATTR_RO(_nama)
+
+HIRA_USB_RO(pd_active, PSY_IIO_PD_ACTIVE);
+HIRA_USB_RO(apdo_max, PSY_IIO_APDO_MAX);
+HIRA_USB_RO(typec_cc_orientation, PSY_IIO_TYPEC_CC_ORIENTATION);
+
+static ssize_t input_current_now_show(struct device *dev,
+				      struct device_attribute *attr, char *buf)
+{
+	union power_supply_propval val = {0, };
+	int rc = smblib_get_prop_usb_current_now(hira_usb_chg(dev), &val);
+
+	return rc < 0 ? rc : scnprintf(buf, PAGE_SIZE, "%d\n", val.intval);
+}
+static struct device_attribute hira_usb_input_current_now = __ATTR_RO(input_current_now);
+
+static struct attribute *hira_usb_attrs[] = {
+	&hira_usb_real_type.attr, &hira_usb_typec_mode.attr,
+	&hira_usb_pd_active.attr, &hira_usb_apdo_max.attr,
+	&hira_usb_typec_cc_orientation.attr,
+	&hira_usb_input_current_now.attr, NULL,
+};
+ATTRIBUTE_GROUPS(hira_usb);
+
+static ssize_t input_suspend_show(struct device *dev,
+				  struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = power_supply_get_drvdata(dev_get_drvdata(dev));
+	union power_supply_propval val = {0, };
+	int rc = smblib_get_prop_input_suspend(chg, &val);
+
+	return rc < 0 ? rc : scnprintf(buf, PAGE_SIZE, "%d\n", val.intval);
+}
+
+static ssize_t input_suspend_store(struct device *dev,
+				   struct device_attribute *attr,
+				   const char *buf, size_t count)
+{
+	struct smb_charger *chg = power_supply_get_drvdata(dev_get_drvdata(dev));
+	union power_supply_propval val = {0, };
+	bool on;
+	int rc = kstrtobool(buf, &on);
+
+	if (rc)
+		return rc;
+	val.intval = on;
+	rc = smblib_set_prop_input_suspend(chg, &val);
+	return rc < 0 ? rc : count;
+}
+static struct device_attribute hira_batt_input_suspend = __ATTR_RW(input_suspend);
+
+static struct attribute *hira_batt_attrs[] = {
+	&hira_batt_input_suspend.attr, NULL,
+};
+ATTRIBUTE_GROUPS(hira_batt);
+
 static int smb5_init_usb_psy(struct smb5 *chip)
 {
 	struct power_supply_config usb_cfg = {};
 	struct smb_charger *chg = &chip->chg;
 
 	usb_cfg.drv_data = chip;
+	usb_cfg.attr_grp = hira_usb_groups;
 	usb_cfg.of_node = chg->dev->of_node;
 	chg->usb_psy = devm_power_supply_register(chg->dev,
 						  &usb_psy_desc,
@@ -1822,6 +1947,7 @@ static int smb5_init_batt_psy(struct smb5 *chip)
 	int rc = 0;
 
 	batt_cfg.drv_data = chg;
+	batt_cfg.attr_grp = hira_batt_groups;
 	batt_cfg.of_node = chg->dev->of_node;
 	chg->batt_psy = devm_power_supply_register(chg->dev,
 					   &batt_psy_desc,
