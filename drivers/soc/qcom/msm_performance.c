@@ -112,6 +112,24 @@ static atomic_t game_status_pid;
 #endif
 static bool ready_for_freq_updates;
 
+static struct cpufreq_policy *hira_policy(unsigned int cpu)
+{
+	struct cpufreq_policy *p = cpufreq_cpu_get(cpu);
+	unsigned int i;
+
+	if (p)
+		return p;
+	for_each_online_cpu(i) {
+		p = cpufreq_cpu_get(i);
+		if (!p)
+			continue;
+		if (cpumask_test_cpu(cpu, p->related_cpus))
+			return p;
+		cpufreq_cpu_put(p);
+	}
+	return NULL;
+}
+
 static int freq_qos_request_init(void)
 {
 	unsigned int cpu;
@@ -121,9 +139,9 @@ static int freq_qos_request_init(void)
 	struct freq_qos_request *req;
 
 	for_each_present_cpu(cpu) {
-		policy = cpufreq_cpu_get(cpu);
+		policy = hira_policy(cpu);
 		if (!policy) {
-			pr_err("%s: Failed to get cpufreq policy for cpu%d\n",
+			pr_err_ratelimited("%s: Failed to get cpufreq policy for cpu%d\n",
 				__func__, cpu);
 			ret = -EAGAIN;
 			goto cleanup;

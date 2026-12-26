@@ -197,7 +197,6 @@ static int gov_start(struct devfreq *df)
 		goto err_sysfs;
 
 	mutex_lock(&df->lock);
-	df->min_freq = df->max_freq;
 	update_devfreq(df);
 	mutex_unlock(&df->lock);
 

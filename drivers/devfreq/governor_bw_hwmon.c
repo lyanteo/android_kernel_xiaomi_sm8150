@@ -584,6 +584,8 @@ static void stop_monitor(struct devfreq *df, bool init)
 
 }
 
+static int gov_suspend(struct devfreq *df);
+
 static int gov_start(struct devfreq *df)
 {
 	int ret = 0;
@@ -622,9 +624,11 @@ static int gov_start(struct devfreq *df)
 	}
 
 	mutex_lock(&df->lock);
-	df->min_freq = df->max_freq;
 	update_devfreq(df);
 	mutex_unlock(&df->lock);
+
+	if (strstr(dev_name(dev), "npu-npu-ddr-bw") && node->dev_ab)
+		gov_suspend(df);
 
 	return 0;
 

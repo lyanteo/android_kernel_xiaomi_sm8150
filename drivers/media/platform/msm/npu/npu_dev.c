@@ -1931,8 +1931,8 @@ static int npu_pwrctrl_init(struct npu_device *npu_dev)
 				"qcom,npubw-dev", 0);
 
 	if (node) {
-		/* Set to 1 initially - we assume bwmon is on */
-		pwr->bwmon_enabled = 1;
+		/* HIRATEAM: bwmon mulai dalam keadaan tidur */
+		pwr->bwmon_enabled = 0;
 		p2dev = of_find_device_by_node(node);
 		if (p2dev) {
 			pwr->devbw = &p2dev->dev;

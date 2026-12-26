@@ -685,7 +685,10 @@ struct devfreq *devfreq_add_device(struct device *dev,
 	devfreq->suspend_freq = dev_pm_opp_get_suspend_opp_freq(dev);
 	atomic_set(&devfreq->suspend_count, 0);
 
-	dev_set_name(&devfreq->dev, "%s", dev_name(dev));
+	if (strstr(dev_name(dev), ".qcom,cpu") && strstr(dev_name(dev), "-l3-lat"))
+		dev_set_name(&devfreq->dev, "soc:%s", strchr(dev_name(dev), '.') + 1);
+	else
+		dev_set_name(&devfreq->dev, "%s", dev_name(dev));
 	err = device_register(&devfreq->dev);
 	if (err) {
 		mutex_unlock(&devfreq->lock);
