@@ -431,8 +431,11 @@ static void snd_soc_flush_all_delayed_work(struct snd_soc_card *card)
 {
 	struct snd_soc_pcm_runtime *rtd;
 
-	for_each_card_rtds(card, rtd)
-		flush_delayed_work(&rtd->delayed_work);
+	for_each_card_rtds(card, rtd) {
+		/* links that never got a PCM have no work to flush */
+		if (rtd->delayed_work.work.func)
+			flush_delayed_work(&rtd->delayed_work);
+	}
 }
 
 #ifdef CONFIG_PM_SLEEP
