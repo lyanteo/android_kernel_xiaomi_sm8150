@@ -15,6 +15,7 @@
 #include "msm_v4l2_private.h"
 #include "msm_vidc_clocks.h"
 #include <soc/qcom/boot_stats.h>
+#include "hira_lama.h"
 
 #define BASE_DEVICE_NUMBER 32
 #define VIDC_CORE_STATE_CHNG_WAIT_MAX_RETRY 300
@@ -103,6 +104,8 @@ static int msm_v4l2_s_ctrl(struct file *file, void *fh,
 {
 	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
 
+	if (hira_lama_enc(vidc_inst, a->id))
+		return hira_lama_s_ctrl(vidc_inst, a->id, a->value);
 	return msm_vidc_s_ctrl((void *)vidc_inst, a);
 }
 
@@ -111,7 +114,47 @@ static int msm_v4l2_g_ctrl(struct file *file, void *fh,
 {
 	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
 
+	if (vidc_inst && vidc_inst->hira_lama) {
+		u32 id = a->id;
+		int rc;
+
+		a->id = hira_lama_id(id);
+		rc = msm_vidc_g_ctrl((void *)vidc_inst, a);
+		a->id = id;
+		return rc;
+	}
 	return msm_vidc_g_ctrl((void *)vidc_inst, a);
+}
+
+/* only the 4.14 clients use the two calls below, this driver never had them */
+static int msm_v4l2_s_ext_ctrls(struct file *file, void *fh,
+					struct v4l2_ext_controls *a)
+{
+	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
+	u32 i;
+	int rc;
+
+	if (!vidc_inst || !vidc_inst->hira_lama)
+		return -ENOTTY;
+	for (i = 0; i < a->count; i++) {
+		rc = hira_lama_s_ctrl(vidc_inst, a->controls[i].id,
+				      a->controls[i].value);
+		if (rc) {
+			a->error_idx = i;
+			return rc;
+		}
+	}
+	return 0;
+}
+
+static int msm_v4l2_s_parm(struct file *file, void *fh,
+					struct v4l2_streamparm *a)
+{
+	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
+
+	if (!vidc_inst || !hira_lama)
+		return -ENOTTY;
+	return hira_lama_s_parm(vidc_inst, a);
 }
 
 static int msm_v4l2_reqbufs(struct file *file, void *fh,
@@ -126,13 +169,22 @@ static int msm_v4l2_qbuf(struct file *file, void *fh,
 				struct v4l2_buffer *b)
 {
 	struct video_device *vdev = video_devdata(file);
-	return msm_vidc_qbuf(get_vidc_inst(file, fh), vdev->v4l2_dev->mdev, b);
+	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
+
+	if (hira_lama_buf(vidc_inst))
+		hira_lama_qbuf(b);
+	return msm_vidc_qbuf(vidc_inst, vdev->v4l2_dev->mdev, b);
 }
 
 static int msm_v4l2_dqbuf(struct file *file, void *fh,
 				struct v4l2_buffer *b)
 {
-	return msm_vidc_dqbuf(get_vidc_inst(file, fh), b);
+	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
+	int rc = msm_vidc_dqbuf(vidc_inst, b);
+
+	if (!rc && hira_lama_buf(vidc_inst))
+		hira_lama_dqbuf(b);
+	return rc;
 }
 
 static int msm_v4l2_streamon(struct file *file, void *fh,
@@ -198,6 +250,8 @@ static int msm_v4l2_queryctrl(struct file *file, void *fh,
 {
 	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
 
+	if (vidc_inst && vidc_inst->hira_lama)
+		return hira_lama_queryctrl(vidc_inst, ctrl);
 	return msm_vidc_query_ctrl((void *)vidc_inst, ctrl);
 }
 
@@ -233,6 +287,8 @@ static const struct v4l2_ioctl_ops msm_v4l2_ioctl_ops = {
 	.vidioc_streamoff = msm_v4l2_streamoff,
 	.vidioc_s_ctrl = msm_v4l2_s_ctrl,
 	.vidioc_g_ctrl = msm_v4l2_g_ctrl,
+	.vidioc_s_ext_ctrls = msm_v4l2_s_ext_ctrls,
+	.vidioc_s_parm = msm_v4l2_s_parm,
 	.vidioc_queryctrl = msm_v4l2_queryctrl,
 	.vidioc_querymenu = msm_v4l2_querymenu,
 	.vidioc_subscribe_event = msm_v4l2_subscribe_event,

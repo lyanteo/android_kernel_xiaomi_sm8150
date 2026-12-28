@@ -535,6 +535,8 @@ struct msm_vidc_inst_smem_ops {
 
 struct msm_vidc_inst {
 	struct list_head list;
+	bool hira_lama;			/* client speaks the 4.14 ABI, see hira_lama.h */
+	u32 hira_qp_min, hira_qp_max;
 	struct mutex sync_lock, lock;
 	struct msm_vidc_core *core;
 	enum session_type session_type;
