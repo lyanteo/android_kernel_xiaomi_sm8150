@@ -126,7 +126,11 @@ enum {
 #define TOPOLOGY_SPECIFIC_CHANNEL_INFO
 #define MSM_SPKR_PROT_SPV3
 #define MSM_SPKR_PROT_SPV4
-#define MSM_CMA_MEM_ALLOC
+/*
+ * MSM_CMA_MEM_ALLOC is left out: it adds a field to struct audio_cal_data that
+ * the Android 10/11 libacdbloader of this phone does not know, and the driver
+ * then rejects or misreads every calibration block.
+ */
 
 enum {
 	VERSION_0_0,
