@@ -362,9 +362,20 @@ static bool hira_lama_buf(struct msm_vidc_inst *inst)
 		(inst->session_type == MSM_VIDC_DECODER && (hira_lama & 2)));
 }
 
-static void hira_lama_qbuf(struct v4l2_buffer *b)
+static void hira_lama_qbuf(struct msm_vidc_inst *inst, struct v4l2_buffer *b)
 {
-	u32 f = b->flags;
+	u32 f = b->flags, i;
+
+	/*
+	 * The library fills bytesused with the 4.14 frame size, which always
+	 * reserved room for interlaced content. The size this driver reports
+	 * is smaller for big frames, so vb2 would refuse the buffer. The
+	 * picture itself fits in both.
+	 */
+	if (inst->session_type == MSM_VIDC_ENCODER && b->type == INPUT_MPLANE)
+		for (i = 0; i < b->length && i < VIDEO_MAX_PLANES; i++)
+			b->m.planes[i].bytesused = min(b->m.planes[i].bytesused,
+						       b->m.planes[i].length);
 
 	b->flags &= ~(LAMA_BUF_CODECCONFIG | LAMA_BUF_EOSEQ | LAMA_BUF_DECODEONLY |
 		      LAMA_BUF_CORRUPT | LAMA_BUF_EOS | LAMA_BUF_READONLY |

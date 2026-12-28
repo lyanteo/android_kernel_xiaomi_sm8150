@@ -172,7 +172,7 @@ static int msm_v4l2_qbuf(struct file *file, void *fh,
 	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
 
 	if (hira_lama_buf(vidc_inst))
-		hira_lama_qbuf(b);
+		hira_lama_qbuf(vidc_inst, b);
 	return msm_vidc_qbuf(vidc_inst, vdev->v4l2_dev->mdev, b);
 }
 
