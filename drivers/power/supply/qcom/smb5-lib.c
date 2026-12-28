@@ -5,6 +5,7 @@
  */
 
 #include <linux/device.h>
+#include <linux/moduleparam.h>
 #include <linux/regmap.h>
 #include <linux/delay.h>
 #include <linux/power_supply.h>
@@ -1405,10 +1406,17 @@ void smblib_apsd_enable(struct smb_charger *chg, bool enable)
 				rc);
 }
 
+#define HIRA_REPLUG_S		5
+#define HIRA_SDP_DELAY_MS	12000
+
 void smblib_hvdcp_detect_enable(struct smb_charger *chg, bool enable)
 {
 	int rc;
 	u8 mask;
+
+	/* this adapter collapsed in quick charge mode, stay at 5V */
+	if (chg->hira_5v_only)
+		enable = false;
 
 	mask = HVDCP_AUTH_ALG_EN_CFG_BIT | HVDCP_EN_BIT;
 	rc = smblib_masked_write(chg, USBIN_OPTIONS_1_CFG_REG, mask,
@@ -6230,6 +6238,7 @@ int smblib_set_prop_type_recheck(struct smb_charger *chg,
 {
 	if (val == 0) {
 		cancel_delayed_work_sync(&chg->charger_type_recheck);
+		cancel_delayed_work_sync(&chg->hira_sdp_work);
 		chg->recheck_charger = false;
 	}
 	return 0;
@@ -7242,6 +7251,14 @@ unsuspend_input:
 			smblib_err(chg, "Couldn't turn off SUSPEND_ON_COLLAPSE_USBIN_BIT rc=%d\n",
 					rc);
 
+#ifdef CONFIG_MACH_XIAOMI_SM8150
+		/*
+		 * The rerun below would find the same quick charge adapter
+		 * again, raise its voltage and lose VBUS in an endless loop.
+		 */
+		chg->hira_5v_only = true;
+		smblib_hvdcp_detect_enable(chg, false);
+#endif
 		smblib_rerun_apsd(chg);
 
 #ifdef CONFIG_MACH_XIAOMI_SM8150
@@ -7653,6 +7670,7 @@ static void smblib_usb_plugin_hard_reset_locked(struct smb_charger *chg)
 
 #ifdef CONFIG_MACH_XIAOMI_SM8150
 		cancel_delayed_work_sync(&chg->charger_type_recheck);
+		cancel_delayed_work_sync(&chg->hira_sdp_work);
 #if defined(CONFIG_MACH_XIAOMI_VAYU)
 		chg->hvdcp_recheck_status = false;
 #endif
@@ -7778,6 +7796,7 @@ static void smblib_usb_plugin_locked(struct smb_charger *chg)
 		}
 
 		cancel_delayed_work_sync(&chg->charger_type_recheck);
+		cancel_delayed_work_sync(&chg->hira_sdp_work);
 #if defined(CONFIG_MACH_XIAOMI_VAYU)
 		if (chg->use_bq_pump) {
 			cancel_delayed_work_sync(&chg->reduce_fcc_work);
@@ -8378,6 +8397,8 @@ static void update_sw_icl_max(struct smb_charger *chg, int val)
 			vote(chg->usb_icl_votable, USB_PSY_VOTER, true,
 					is_flash_active(chg) ?
 					SDP_CURRENT_UA : SDP_100_MA);
+			schedule_delayed_work(&chg->hira_sdp_work,
+					msecs_to_jiffies(HIRA_SDP_DELAY_MS));
 #else//TODO: fix this 419
 				vote(chg->usb_icl_votable, USB_PSY_VOTER, true,
 						is_flash_active(chg) ?
@@ -8756,6 +8777,11 @@ static void typec_src_insertion(struct smb_charger *chg)
 			rc);
 		return;
 	}
+
+	/* a gap this long is a real unplug, give quick charge a new chance */
+	if (chg->hira_5v_only && ktime_get_boottime_seconds() -
+			chg->hira_removal_time >= HIRA_REPLUG_S)
+		chg->hira_5v_only = false;
 
 	chg->typec_legacy = stat & TYPEC_LEGACY_CABLE_STATUS_BIT;
 	chg->ok_to_pd = (!(chg->typec_legacy || chg->pd_disabled)
@@ -9163,6 +9189,7 @@ static void typec_src_removal(struct smb_charger *chg)
 	chg->slowly_charging = false;
 	chg->pps_thermal_level = -EINVAL;
 #endif
+	chg->hira_removal_time = ktime_get_boottime_seconds();
 	pr_err("%s:", __func__);
 	if (chg->pd_verifed) {
 		chg->pd_verifed = false;
@@ -11083,6 +11110,32 @@ static void smblib_lpd_detach_work(struct work_struct *work)
 }
 
 #ifdef CONFIG_MACH_XIAOMI_SM8150
+/*
+ * Adapters behind a cable without data wires look like a computer port. A
+ * computer enumerates the phone within seconds and then asks for its current,
+ * so nothing by now means there is none and the 100mA limit makes no sense.
+ */
+static int hira_sdp_ma = 500;
+module_param(hira_sdp_ma, int, 0644);
+
+static void hira_sdp_work(struct work_struct *work)
+{
+	struct smb_charger *chg = container_of(work, struct smb_charger,
+			hira_sdp_work.work);
+	union power_supply_propval val = {0, };
+	int ma = clamp(hira_sdp_ma, 100, 1500);
+
+	if (smblib_get_prop_usb_present(chg, &val) < 0 || !val.intval)
+		return;
+	if (chg->real_charger_type != POWER_SUPPLY_TYPE_USB || chg->pd_active)
+		return;
+	if (get_client_vote(chg->usb_icl_votable, USB_PSY_VOTER) != SDP_100_MA)
+		return;
+
+	pr_info("no USB host, raising the input limit to %dmA\n", ma);
+	vote(chg->usb_icl_votable, USB_PSY_VOTER, true, ma * 1000);
+}
+
 static void smblib_charger_type_recheck(struct work_struct *work)
 {
 	struct smb_charger *chg = container_of(work, struct smb_charger,
@@ -11403,6 +11456,7 @@ int smblib_init(struct smb_charger *chg)
 #endif
 	INIT_DELAYED_WORK(&chg->raise_qc3_vbus_work, smblib_raise_qc3_vbus_work);
 	INIT_DELAYED_WORK(&chg->charger_type_recheck, smblib_charger_type_recheck);
+	INIT_DELAYED_WORK(&chg->hira_sdp_work, hira_sdp_work);
 #if defined(CONFIG_MACH_XIAOMI_VAYU)
 	INIT_DELAYED_WORK(&chg->six_pin_batt_step_chg_work,
 					smblib_six_pin_batt_step_chg_work);
@@ -11620,6 +11674,7 @@ int smblib_deinit(struct smb_charger *chg)
 #endif
 		cancel_delayed_work_sync(&chg->raise_qc3_vbus_work);
 		cancel_delayed_work_sync(&chg->charger_type_recheck);
+		cancel_delayed_work_sync(&chg->hira_sdp_work);
 		cancel_delayed_work_sync(&chg->cc_un_compliant_charge_work);
 #endif
 		cancel_delayed_work_sync(&chg->thermal_regulation_work);
