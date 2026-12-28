@@ -106,6 +106,8 @@ static int msm_v4l2_s_ctrl(struct file *file, void *fh,
 
 	if (hira_lama_enc(vidc_inst, a->id))
 		return hira_lama_s_ctrl(vidc_inst, a->id, a->value);
+	if (vidc_inst && vidc_inst->hira_lama)
+		return hira_lama_s_ctrl_dec(vidc_inst, a->id, a->value);
 	return msm_vidc_s_ctrl((void *)vidc_inst, a);
 }
 
@@ -131,14 +133,22 @@ static int msm_v4l2_s_ext_ctrls(struct file *file, void *fh,
 					struct v4l2_ext_controls *a)
 {
 	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
+	bool dec;
 	u32 i;
 	int rc;
 
-	if (!vidc_inst || !vidc_inst->hira_lama)
+	if (!vidc_inst)
+		return -ENOTTY;
+	dec = vidc_inst->session_type == MSM_VIDC_DECODER;
+	if (dec && (hira_lama & 2))
+		vidc_inst->hira_lama = true;
+	if (!vidc_inst->hira_lama)
 		return -ENOTTY;
 	for (i = 0; i < a->count; i++) {
-		rc = hira_lama_s_ctrl(vidc_inst, a->controls[i].id,
-				      a->controls[i].value);
+		rc = dec ? hira_lama_s_ctrl_dec(vidc_inst, a->controls[i].id,
+						a->controls[i].value) :
+			hira_lama_s_ctrl(vidc_inst, a->controls[i].id,
+					 a->controls[i].value);
 		if (rc) {
 			a->error_idx = i;
 			return rc;
@@ -183,7 +193,7 @@ static int msm_v4l2_dqbuf(struct file *file, void *fh,
 	int rc = msm_vidc_dqbuf(vidc_inst, b);
 
 	if (!rc && hira_lama_buf(vidc_inst))
-		hira_lama_dqbuf(b);
+		hira_lama_dqbuf(vidc_inst, b);
 	return rc;
 }
 

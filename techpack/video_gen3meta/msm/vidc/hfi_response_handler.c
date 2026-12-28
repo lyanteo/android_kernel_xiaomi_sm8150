@@ -105,6 +105,7 @@ static int hfi_process_sess_evt_seq_changed(u32 device_id,
 	struct hfi_bit_depth *pixel_depth;
 	struct hfi_pic_struct *pic_struct;
 	struct hfi_dpb_counts *dpb_counts;
+	struct hfi_index_extradata_input_crop_payload *crop;
 	struct hfi_dpb_counts_1 *dpb_counts_1;
 	struct hfi_buffer_requirements *buf_req;
 	u32 rem_size,entropy_mode = 0;
@@ -273,6 +274,12 @@ static int hfi_process_sess_evt_seq_changed(u32 device_id,
 				     hfi_index_extradata_input_crop_payload)))
 					return -E2BIG;
 				data_ptr = data_ptr + sizeof(u32);
+				crop = (struct hfi_index_extradata_input_crop_payload *)
+					data_ptr;
+				event_notify.crop_left = crop->left;
+				event_notify.crop_top = crop->top;
+				event_notify.crop_width = crop->width;
+				event_notify.crop_height = crop->height;
 				data_ptr +=
 					sizeof(struct
 					hfi_index_extradata_input_crop_payload);

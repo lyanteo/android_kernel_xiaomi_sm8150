@@ -1673,6 +1673,44 @@ static void handle_event_change_insufficient(struct msm_vidc_inst *inst,
 		fmt->count_min_host);
 }
 
+/* the 4.14 libraries expect the crop, profile, level and DPB counts here */
+static void hira_lama_seq_changed(struct msm_vidc_inst *inst, u32 *ptr,
+		struct msm_vidc_cb_event *ev)
+{
+	int profile = -EINVAL, level = -EINVAL;
+
+	switch (get_v4l2_codec(inst)) {
+	case V4L2_PIX_FMT_H264:
+		profile = msm_comm_hfi_to_v4l2(V4L2_CID_MPEG_VIDEO_H264_PROFILE,
+				ev->profile, inst->sid);
+		level = msm_comm_hfi_to_v4l2(V4L2_CID_MPEG_VIDEO_H264_LEVEL,
+				ev->level, inst->sid);
+		if (level >= 18)
+			level++;
+		break;
+	case V4L2_PIX_FMT_HEVC:
+		profile = msm_comm_hfi_to_v4l2(V4L2_CID_MPEG_VIDEO_HEVC_PROFILE,
+				ev->profile, inst->sid);
+		/* 4.14: main, main10, main still picture */
+		if (profile > 0)
+			profile = profile == V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_10 ? 1 : 2;
+		level = msm_comm_hfi_to_v4l2(V4L2_CID_MPEG_VIDEO_HEVC_LEVEL,
+				ev->level & ~(0xf << 28), inst->sid);
+		if (level >= 0)
+			level = level * 2 + (((ev->level >> 28) & 0xf) == HFI_HEVC_TIER_HIGH);
+		break;
+	}
+	ptr[5] = ev->crop_top;
+	ptr[6] = ev->crop_left;
+	ptr[7] = ev->crop_height ? ev->crop_height : ev->height;
+	ptr[8] = ev->crop_width ? ev->crop_width : ev->width;
+	ptr[9] = profile;
+	ptr[10] = level;
+	ptr[11] = ev->max_dpb_count;
+	ptr[12] = ev->max_ref_frames;
+	ptr[13] = ev->max_dec_buffering;
+}
+
 static void handle_event_change(enum hal_command_response cmd, void *data)
 {
 	struct msm_vidc_inst *inst = NULL;
@@ -1833,6 +1871,8 @@ static void handle_event_change(enum hal_command_response cmd, void *data)
 	ptr[MSM_VIDC_PIC_STRUCT] = event_notify->pic_struct;
 	ptr[MSM_VIDC_COLOR_SPACE] = event_notify->colour_space;
 	ptr[MSM_VIDC_FW_MIN_COUNT] = event_notify->fw_min_cnt;
+	if (inst->hira_lama)
+		hira_lama_seq_changed(inst, ptr, event_notify);
 
 	s_vpr_h(inst->sid, "seq: height = %u width = %u\n",
 		event_notify->height, event_notify->width);

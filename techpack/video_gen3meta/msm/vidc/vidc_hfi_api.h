@@ -601,6 +601,7 @@ struct msm_vidc_cb_event {
 	u32 max_dec_buffering;
 	u32 max_reorder_frames;
 	u32 fw_min_cnt;
+	u32 crop_left, crop_top, crop_width, crop_height;
 };
 
 struct msm_vidc_cb_data_done {

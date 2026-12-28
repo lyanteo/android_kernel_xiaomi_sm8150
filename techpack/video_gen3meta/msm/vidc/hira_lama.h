@@ -8,17 +8,20 @@
  * hira_lama bit 0: encoder. Only instances that set V4L2_CID_MPEG_VIDEO_HEADER_MODE
  *                  are translated: every 4.14 encoder library does that right
  *                  after open and this driver never had that control.
- * hira_lama bit 1: buffer flags of decoders, which give no such hint.
+ * hira_lama bit 1: decoder. Only instances that use VIDIOC_S_EXT_CTRLS: the
+ *                  4.14 library sets the conceal color that way right after
+ *                  open and this driver never had that call.
  */
 #ifndef _HIRA_LAMA_H_
 #define _HIRA_LAMA_H_
 
-static int hira_lama = 1;
+static int hira_lama = 3;
 module_param(hira_lama, int, 0644);
 
 /* controls of the 4.14 driver, relative to V4L2_CID_MPEG_MSM_VIDC_BASE */
 #define LAMA(x)			(V4L2_CID_MPEG_MSM_VIDC_BASE + (x))
 #define LAMA_STREAM_FORMAT	LAMA(0x02)
+#define LAMA_PICTYPE_DEC_MODE	LAMA(0x00)
 #define LAMA_FRAME_RATE		LAMA(0x04)
 #define LAMA_NUM_P_FRAMES	LAMA(0x06)
 #define LAMA_NUM_B_FRAMES	LAMA(0x07)
@@ -26,6 +29,7 @@ module_param(hira_lama, int, 0644);
 #define LAMA_IR_CYCLIC		LAMA(0x0c)
 #define LAMA_SECURE		LAMA(0x10)
 #define LAMA_EXTRADATA		LAMA(0x11)
+#define LAMA_STREAM_OUTPUT_MODE	LAMA(0x16)
 #define LAMA_HIER_P_LAYERS	LAMA(0x1e)
 #define LAMA_HEVC_PROFILE	LAMA(0x28)
 #define LAMA_HEVC_TIER_LEVEL	LAMA(0x29)
@@ -34,6 +38,7 @@ module_param(hira_lama, int, 0644);
 #define LAMA_SAR_HEIGHT		LAMA(0x31)
 #define LAMA_BLUR_WIDTH		LAMA(0x39)
 #define LAMA_BLUR_HEIGHT	LAMA(0x3a)
+#define LAMA_VP9_PROFILE	LAMA(0x42)
 #define LAMA_I_FRAME_QP		LAMA(0x63)
 #define LAMA_P_FRAME_QP		LAMA(0x64)
 #define LAMA_B_FRAME_QP		LAMA(0x65)
@@ -266,6 +271,19 @@ static int hira_lama_s_ctrl(struct msm_vidc_inst *inst, u32 id, s32 value)
 	return 0;
 }
 
+static int hira_lama_s_ctrl_dec(struct msm_vidc_inst *inst, u32 id, s32 value)
+{
+	switch (id) {
+	case LAMA_PICTYPE_DEC_MODE:
+	case LAMA_STREAM_OUTPUT_MODE:	/* s_fmt picks the mode on its own here */
+		return 0;
+	case LAMA_EXTRADATA:
+		/* one control per kind became one mask, the default has them all */
+		return hira_lama_set(inst, id, value ? EXTRADATA_DEFAULT : EXTRADATA_NONE);
+	}
+	return hira_lama_set(inst, id, value);
+}
+
 static bool hira_lama_enc(struct msm_vidc_inst *inst, u32 id)
 {
 	if (!inst || inst->session_type != MSM_VIDC_ENCODER)
@@ -294,6 +312,8 @@ static u32 hira_lama_id(u32 id)
 		return V4L2_CID_MPEG_VIDEO_HEVC_LEVEL;
 	case LAMA_ROI_TYPE:
 		return V4L2_CID_MPEG_VIDC_VIDEO_ROI_TYPE;
+	case LAMA_VP9_PROFILE:
+		return V4L2_CID_MPEG_VIDEO_VP9_PROFILE;
 	case V4L2_CID_MPEG_VIDEO_BITRATE_PEAK:
 		return V4L2_CID_MPEG_VIDEO_BITRATE;
 	}
@@ -322,6 +342,10 @@ static int hira_lama_queryctrl(struct msm_vidc_inst *inst, struct v4l2_queryctrl
 	case LAMA_HEVC_PROFILE:
 		mask = q->flags;
 		q->flags = (mask & 1) | (mask & 4) >> 1 | (mask & 2) << 1;
+		break;
+	case LAMA_VP9_PROFILE:
+		/* 4.14: unused, profile 0, profile 2 */
+		q->flags = (q->flags & 1) << 1 | (q->flags & 4);
 		break;
 	case LAMA_HEVC_TIER_LEVEL:
 		q->maximum = q->maximum * 2 + 1;
@@ -358,8 +382,7 @@ static int hira_lama_s_parm(struct msm_vidc_inst *inst, struct v4l2_streamparm *
 
 static bool hira_lama_buf(struct msm_vidc_inst *inst)
 {
-	return inst && (inst->hira_lama ||
-		(inst->session_type == MSM_VIDC_DECODER && (hira_lama & 2)));
+	return inst && inst->hira_lama;
 }
 
 static void hira_lama_qbuf(struct msm_vidc_inst *inst, struct v4l2_buffer *b)
@@ -388,9 +411,14 @@ static void hira_lama_qbuf(struct msm_vidc_inst *inst, struct v4l2_buffer *b)
 		b->flags |= V4L2_BUF_FLAG_PERF_MODE;
 }
 
-static void hira_lama_dqbuf(struct v4l2_buffer *b)
+static void hira_lama_dqbuf(struct msm_vidc_inst *inst, struct v4l2_buffer *b)
 {
 	u32 f = b->flags;
+
+	/* the library takes a crop from here if the extradata has none */
+	if (inst->session_type == MSM_VIDC_DECODER && b->type == OUTPUT_MPLANE)
+		memset(&b->m.planes[0].reserved[MSM_VIDC_COMP_RATIO], 0,
+		       6 * sizeof(b->m.planes[0].reserved[0]));
 
 	b->flags &= ~(V4L2_BUF_FLAG_CODECCONFIG | V4L2_BUF_FLAG_END_OF_SUBFRAME |
 		      V4L2_BUF_FLAG_DATA_CORRUPT | V4L2_BUF_FLAG_EOS |
