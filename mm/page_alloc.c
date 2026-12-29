@@ -334,7 +334,8 @@ int user_min_free_kbytes = -1;
  */
 int watermark_boost_factor __read_mostly;
 #else
-int watermark_boost_factor __read_mostly = 15000;
+/* Swap is zram here: reclaiming extra memory to fight fragmentation costs CPU */
+int watermark_boost_factor __read_mostly;
 #endif
 int watermark_scale_factor = 10;
 
