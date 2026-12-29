@@ -7146,6 +7146,13 @@ cg_skb_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 		return &bpf_sk_storage_delete_proto;
 	case BPF_FUNC_perf_event_output:
 		return &bpf_skb_event_output_proto;
+	/*
+	 * The netd programs shipped with Android 10 call bpf_set_hash() from
+	 * cgroup skb context. Without it the verifier rejects them and all
+	 * network accounting stays at zero.
+	 */
+	case BPF_FUNC_set_hash:
+		return &bpf_set_hash_proto;
 #ifdef CONFIG_SOCK_CGROUP_DATA
 	case BPF_FUNC_skb_cgroup_id:
 		return &bpf_skb_cgroup_id_proto;
