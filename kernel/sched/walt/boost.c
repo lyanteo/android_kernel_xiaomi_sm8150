@@ -34,6 +34,8 @@ static void update_cgroup_boost_settings(void)
 {
 	struct task_group *tg;
 
+	schedtune_override_sched_boost(true);
+
 	rcu_read_lock();
 	list_for_each_entry_rcu(tg, &task_groups, list) {
 		if (tg->wtg.sched_boost_no_override)
@@ -47,6 +49,8 @@ static void update_cgroup_boost_settings(void)
 static void restore_cgroup_boost_settings(void)
 {
 	struct task_group *tg;
+
+	schedtune_override_sched_boost(false);
 
 	rcu_read_lock();
 	list_for_each_entry_rcu(tg, &task_groups, list)

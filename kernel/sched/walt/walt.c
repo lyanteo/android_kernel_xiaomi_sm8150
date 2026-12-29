@@ -3009,6 +3009,9 @@ static inline bool uclamp_task_colocated(struct task_struct *p)
 	struct task_group *tg;
 	bool colocate;
 
+	if (schedtune_task_colocated(p))
+		return true;
+
 	rcu_read_lock();
 	css = task_css(p, cpu_cgrp_id);
 	if (!css) {

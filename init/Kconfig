@@ -975,6 +975,17 @@ config RT_GROUP_SCHED
 
 endif #CGROUP_SCHED
 
+config SCHED_TUNE
+	bool "SchedTune cgroup interface for Android 10 userspace"
+	depends on SCHED_WALT && UCLAMP_TASK_GROUP
+	default n
+	help
+	  Provides the schedtune cgroup controller that Android 10 uses to
+	  prioritise the app on screen, implemented with uclamp and the WALT
+	  related thread groups.
+
+	  If in doubt, say N.
+
 config UCLAMP_TASK_GROUP
 	bool "Utilization clamping per group of tasks"
 	depends on CGROUP_SCHED

@@ -2664,6 +2664,29 @@ static inline void cpufreq_update_util(struct rq *rq, unsigned int flags)
 static inline void cpufreq_update_util(struct rq *rq, unsigned int flags) {}
 #endif /* CONFIG_CPU_FREQ */
 
+#ifdef CONFIG_SCHED_TUNE
+extern unsigned int schedtune_task_uclamp_min(struct task_struct *p);
+extern bool schedtune_prefer_idle(struct task_struct *p);
+extern bool schedtune_task_colocated(struct task_struct *p);
+extern bool schedtune_sched_boost(struct task_struct *p);
+extern void schedtune_override_sched_boost(bool override);
+extern void uclamp_refresh_css_tasks(struct cgroup_subsys_state *css);
+#else
+static inline unsigned int schedtune_task_uclamp_min(struct task_struct *p)
+{
+	return 0;
+}
+static inline bool schedtune_prefer_idle(struct task_struct *p)
+{
+	return false;
+}
+static inline bool schedtune_task_colocated(struct task_struct *p)
+{
+	return false;
+}
+static inline void schedtune_override_sched_boost(bool override) { }
+#endif /* CONFIG_SCHED_TUNE */
+
 #ifdef CONFIG_UCLAMP_TASK
 unsigned long uclamp_eff_value(struct task_struct *p, enum uclamp_id clamp_id);
 
@@ -2754,6 +2777,8 @@ static inline bool uclamp_latency_sensitive(struct task_struct *p)
 	struct cgroup_subsys_state *css = task_css(p, cpu_cgrp_id);
 	struct task_group *tg;
 
+	if (schedtune_prefer_idle(p))
+		return true;
 	if (!css)
 		return false;
 	tg = container_of(css, struct task_group, css);
@@ -3109,6 +3134,12 @@ extern int preferred_cluster(struct walt_sched_cluster *cluster,
 extern struct walt_sched_cluster *rq_cluster(struct rq *rq);
 
 #ifdef CONFIG_UCLAMP_TASK_GROUP
+#ifdef CONFIG_SCHED_TUNE
+static inline bool task_sched_boost(struct task_struct *p)
+{
+	return schedtune_sched_boost(p);
+}
+#else
 static inline bool task_sched_boost(struct task_struct *p)
 {
 	struct cgroup_subsys_state *css;
@@ -3127,6 +3158,7 @@ static inline bool task_sched_boost(struct task_struct *p)
 
 	return sched_boost_enabled;
 }
+#endif /* CONFIG_SCHED_TUNE */
 
 extern int sync_cgroup_colocation(struct task_struct *p, bool insert);
 #else

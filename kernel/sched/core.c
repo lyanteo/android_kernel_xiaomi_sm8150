@@ -924,6 +924,12 @@ uclamp_tg_restrict(struct task_struct *p, enum uclamp_id clamp_id)
 #ifdef CONFIG_UCLAMP_TASK_GROUP
 	unsigned int tg_min, tg_max, value;
 
+	if (clamp_id == UCLAMP_MIN) {
+		value = schedtune_task_uclamp_min(p);
+		if (value > uc_req.value)
+			uclamp_se_set(&uc_req, value, false);
+	}
+
 	/*
 	 * Tasks in autogroups or root task group will be
 	 * restricted by system defaults.
@@ -1193,6 +1199,15 @@ uclamp_update_active_tasks(struct cgroup_subsys_state *css)
 		uclamp_update_active(p);
 	css_task_iter_end(&it);
 }
+
+#ifdef CONFIG_SCHED_TUNE
+/* Called after the utilization floor of a schedtune group has changed */
+void uclamp_refresh_css_tasks(struct cgroup_subsys_state *css)
+{
+	static_branch_enable(&sched_uclamp_used);
+	uclamp_update_active_tasks(css);
+}
+#endif
 
 static void cpu_util_update_eff(struct cgroup_subsys_state *css);
 static void uclamp_update_root_tg(void)
@@ -7470,7 +7485,8 @@ static void walt_schedgp_attach(struct cgroup_taskset *tset)
 	colocate = tg->wtg.colocate;
 
 	cgroup_taskset_for_each(task, css, tset)
-		sync_cgroup_colocation(task, colocate);
+		sync_cgroup_colocation(task, colocate ||
+				       schedtune_task_colocated(task));
 }
 
 static u64
