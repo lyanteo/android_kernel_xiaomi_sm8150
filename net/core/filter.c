@@ -7132,6 +7132,22 @@ sk_filter_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 const struct bpf_func_proto bpf_sk_storage_get_proto __weak;
 const struct bpf_func_proto bpf_sk_storage_delete_proto __weak;
 
+/*
+ * MIUI splits the traffic of uid 1000 by a hash of the process name. 5.4 does
+ * not keep the pid in struct sock, so all of it is counted in one bucket.
+ */
+BPF_CALL_1(bpf_miui_comm_hash, struct sk_buff *, skb)
+{
+	return 5381;
+}
+
+static const struct bpf_func_proto bpf_miui_comm_hash_proto = {
+	.func		= bpf_miui_comm_hash,
+	.gpl_only	= false,
+	.ret_type	= RET_INTEGER,
+	.arg1_type	= ARG_PTR_TO_CTX,
+};
+
 static const struct bpf_func_proto *
 cg_skb_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 {
@@ -7147,12 +7163,12 @@ cg_skb_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 	case BPF_FUNC_perf_event_output:
 		return &bpf_skb_event_output_proto;
 	/*
-	 * The netd programs shipped with Android 10 call bpf_set_hash() from
-	 * cgroup skb context. Without it the verifier rejects them and all
-	 * network accounting stays at zero.
+	 * Helper 48 is bpf_get_comm_hash_from_sk() in the 4.14 kernel that the
+	 * Android 10 netd programs of MIUI were built for. bpf_set_hash() was
+	 * never available to cgroup programs, so the number is free here.
 	 */
 	case BPF_FUNC_set_hash:
-		return &bpf_set_hash_proto;
+		return &bpf_miui_comm_hash_proto;
 #ifdef CONFIG_SOCK_CGROUP_DATA
 	case BPF_FUNC_skb_cgroup_id:
 		return &bpf_skb_cgroup_id_proto;
