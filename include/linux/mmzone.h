@@ -39,7 +39,12 @@
  */
 #define PAGE_ALLOC_COSTLY_ORDER 3
 
+#ifdef CONFIG_LRU_GEN
+/* pgdat->mm_walk is only safe for a single kswapd per node */
+#define MAX_KSWAPD_THREADS 1
+#else
 #define MAX_KSWAPD_THREADS 16
+#endif
 
 enum migratetype {
 	MIGRATE_UNMOVABLE,
