@@ -15,6 +15,7 @@ Image.gz, dtb.gz, vayu-sm8150-overlay.dtbo. Hasil ini belum berupa ZIP siap flas
 - RAM dan L3 bisa turun kecepatannya saat santai
 - schedtune untuk Android 10: aplikasi di layar dapat prioritas lewat uclamp dan WALT
 - zram memakai lz4, dibaca seperlunya saja
+- MGLRU dari kernel 6.1: pemilihan isi RAM yang dibuang lebih tepat. Matikan dengan menulis 0 ke /sys/kernel/mm/lru_gen/enabled
 - pengaman untuk tes, bawaannya mati (lihat bawah)
 
 ## Pengaman tes
