@@ -267,6 +267,14 @@ void lru_gen_refault(struct page *page, void *shadow)
 	rcu_read_lock();
 
 	memcg = page_memcg_rcu(page);
+	/*
+	 * Before 5.8 an anon page is only charged after it has been read from
+	 * swap, i.e., after this point. Without the memcg that evicted it, no
+	 * anon refault would ever be counted, and reclaim would keep evicting
+	 * anon pages because they look free to refault.
+	 */
+	if (!memcg && type == LRU_GEN_ANON)
+		memcg = mem_cgroup_from_id(memcg_id);
 	if ((!mem_cgroup_disabled() && !memcg) || memcg_id != mem_cgroup_id(memcg))
 		goto unlock;
 
