@@ -13,6 +13,8 @@ Image.gz, dtb.gz, vayu-sm8150-overlay.dtbo. Hasil ini belum berupa ZIP siap flas
 - node baterai, charger, top_app, dan wakelocks yang dicari MIUI
 - perintah WiFi Aware lama, supaya Android tidak mengulang tanpa henti
 - RAM dan L3 bisa turun kecepatannya saat santai
+- schedtune untuk Android 10: aplikasi di layar dapat prioritas lewat uclamp dan WALT
+- zram memakai lz4, dibaca seperlunya saja
 - pengaman untuk tes, bawaannya mati (lihat bawah)
 
 ## Pengaman tes
