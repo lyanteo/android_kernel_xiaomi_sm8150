@@ -743,9 +743,6 @@ struct smb_charger {
 	struct delayed_work	lpd_detach_work;
 #ifdef CONFIG_MACH_XIAOMI_SM8150
 	struct delayed_work	charger_type_recheck;
-	struct delayed_work	hira_sdp_work;
-	bool			hira_5v_only;
-	time64_t		hira_removal_time;
 	struct delayed_work	cc_un_compliant_charge_work;
 #endif
 	struct delayed_work	thermal_regulation_work;
