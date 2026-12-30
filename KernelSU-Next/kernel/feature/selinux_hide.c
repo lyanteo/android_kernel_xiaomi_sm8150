@@ -95,7 +95,7 @@ static void initialize_fake_status(void)
 	 * access.avd.seqno (latest_granting) so the policyload/access seqno
 	 * oracle does not see a frozen policyload=0 split.
 	 */
-	new_status->policyload = selinux_state.ss.latest_granting;
+	new_status->policyload = selinux_state.ss->latest_granting;
 	new_status->sequence = new_status->policyload * 2;
 	if (ksu_late_loaded && !new_status->enforcing) {
 		/*
