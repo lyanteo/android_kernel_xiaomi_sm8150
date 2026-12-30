@@ -90,6 +90,12 @@ static void initialize_fake_status(void)
 
 	struct selinux_kernel_status *new_status = page_address(new_page);
 	memcpy(new_status, status, sizeof(*status));
+	/* HIRATEAM: keep the fake status page's counters consistent with
+	 * access.avd.seqno (latest_granting) so the policyload/access seqno
+	 * oracle does not see a frozen policyload=0 split.
+	 */
+	new_status->policyload = selinux_state.ss.latest_granting;
+	new_status->sequence = new_status->policyload * 2;
 	if (ksu_late_loaded && !new_status->enforcing) {
 		/*
 		 * In late_load mode we may be loaded after setenforce 0.
