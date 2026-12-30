@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 // HIRATEAM: SUSFS v1.5.5 command handler for KernelSU-Next v3.4 manual hooks.
 #include <linux/cred.h>
+#include <linux/fs.h>
 #include <linux/mount.h>
 #include <linux/namei.h>
 #include <linux/path.h>
