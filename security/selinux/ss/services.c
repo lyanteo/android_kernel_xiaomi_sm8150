@@ -1144,6 +1144,27 @@ static bool hira_mask_av(struct policydb *policydb, struct sidtab *sidtab,
 	    !strcmp(sym_name(policydb, SYM_TYPES, sctx->type - 1),
 		    "system_server"))
 		hide = true;
+
+	/* Also hide the three DirtySepolicy alert-eligible allowed edges from
+	 * ordinary app UID queries. Kernel enforcement is unaffected because
+	 * the real callers (zygote/kernel) are UID < 10000.
+	 */
+	if (!hide && sctx && tctx) {
+		const char *stype = sym_name(policydb, SYM_TYPES,
+					     sctx->type - 1);
+		const char *ttype = sym_name(policydb, SYM_TYPES,
+					     tctx->type - 1);
+		if ((!strcmp(stype, "zygote") &&
+		     !strcmp(ttype, "adb_data_file") &&
+		     tclass == SECCLASS_DIR) ||
+		    (!strcmp(stype, "kernel") &&
+		     !strcmp(ttype, "adb_data_file") &&
+		     tclass == SECCLASS_FILE) ||
+		    (!strcmp(stype, "zygote") &&
+		     !strcmp(ttype, "system_lib_file") &&
+		     tclass == SECCLASS_FILE))
+			hide = true;
+	}
 	return hide;
 }
 #endif
