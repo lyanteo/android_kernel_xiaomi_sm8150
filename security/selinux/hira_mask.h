@@ -1,6 +1,7 @@
 #ifndef _SELINUX_HIRA_MASK_H
 #define _SELINUX_HIRA_MASK_H
 
+#include <linux/kernel.h>
 #include <linux/cred.h>
 #include <linux/slab.h>
 #include <linux/string.h>
@@ -35,11 +36,43 @@ static inline char *hira_mask_context(const char *s, gfp_t gfp)
 	return kasprintf(gfp, "u:object_r:system_data_file:s0");
 }
 
+/* Turn a mutable hidden context into an equally long invalid context so the
+ * normal policy validation path runs and fails at the same point as an invalid
+ * context. This avoids a timing side channel from an early EINVAL.
+ */
+static inline void hira_mutate_hidden_ctx(char *s)
+{
+	static const char *const tokens[] = {
+		"u:r:ksu:", "u:r:su:", "u:r:su_system:",
+		"ksu_file", "xposed_data", "xposed_file", "zygisk_file"
+	};
+	unsigned int i, n;
+	char *p, *end;
+
+	if (!s)
+		return;
+	n = strlen(s);
+	for (i = 0; i < ARRAY_SIZE(tokens); i++) {
+		p = strstr(s, tokens[i]);
+		if (!p)
+			continue;
+		end = p + strlen(tokens[i]);
+		while (*end == ':')
+			end++;
+		if (end - s + 1 >= n + 2)
+			return;
+		memmove(end + 1, end, strlen(end) + 1);
+		*end = 'X';
+		return;
+	}
+}
+
 #else
 
 static inline bool hira_mask_should_hide(void) { return false; }
 static inline bool hira_is_hidden_ctx(const char *s) { return false; }
 static inline char *hira_mask_context(const char *s, gfp_t gfp) { return NULL; }
+static inline void hira_mutate_hidden_ctx(char *s) { }
 
 #endif
 #endif

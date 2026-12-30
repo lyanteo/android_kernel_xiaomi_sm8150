@@ -69,7 +69,8 @@
 
 #ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
 static bool hira_mask_av(struct policydb *policydb, struct sidtab *sidtab,
-			 u32 ssid, u32 tsid);
+			 u32 ssid, u32 tsid, u16 tclass,
+			 struct av_decision *avd);
 #endif
 
 /* Policy capability names */
@@ -1036,7 +1037,7 @@ void security_compute_xperms_decision(struct selinux_state *state,
 	sidtab = state->ss->sidtab;
 
 #ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
-	if (hira_mask_av(policydb, sidtab, ssid, tsid)) {
+	if (hira_mask_av(policydb, sidtab, ssid, tsid, orig_tclass, NULL)) {
 		read_unlock(&state->ss->policy_rwlock);
 		return;
 	}
@@ -1111,7 +1112,8 @@ allow:
  * Called with policy_rwlock held; context_struct_to_string uses GFP_ATOMIC.
  */
 static bool hira_mask_av(struct policydb *policydb, struct sidtab *sidtab,
-			 u32 ssid, u32 tsid)
+			 u32 ssid, u32 tsid, u16 tclass,
+			 struct av_decision *avd)
 {
 	struct context *sctx, *tctx;
 	char *sstr = NULL, *tstr = NULL;
@@ -1132,6 +1134,13 @@ static bool hira_mask_av(struct policydb *policydb, struct sidtab *sidtab,
 		if (hira_is_hidden_ctx(tstr))
 			hide = true;
 		kfree(tstr);
+	}
+	if (!hide && avd && sctx && tctx && ssid == tsid &&
+	    tclass == SECCLASS_PROCESS &&
+	    !strcmp(sym_name(policydb, SYM_TYPES, sctx->type - 1),
+		    "system_server")) {
+		avd->allowed &= ~PROCESS__EXECMEM;
+		avd->auditallow &= ~PROCESS__EXECMEM;
 	}
 	return hide;
 }
@@ -1159,7 +1168,7 @@ void security_compute_av(struct selinux_state *state,
 	sidtab = state->ss->sidtab;
 
 #ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
-	if (hira_mask_av(policydb, sidtab, ssid, tsid)) {
+	if (hira_mask_av(policydb, sidtab, ssid, tsid, orig_tclass, avd)) {
 		read_unlock(&state->ss->policy_rwlock);
 		return;
 	}
@@ -1220,7 +1229,7 @@ void security_compute_av_user(struct selinux_state *state,
 	sidtab = state->ss->sidtab;
 
 #ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
-	if (hira_mask_av(policydb, sidtab, ssid, tsid)) {
+	if (hira_mask_av(policydb, sidtab, ssid, tsid, tclass, avd)) {
 		read_unlock(&state->ss->policy_rwlock);
 		return;
 	}
@@ -1586,22 +1595,26 @@ static int security_context_to_sid_core(struct selinux_state *state,
 	struct context context;
 	int rc = 0;
 
-#ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
-	if (hira_mask_should_hide() && scontext_len && scontext_len <= 256) {
-		char tmp[257];
-		memcpy(tmp, scontext, scontext_len);
-		tmp[scontext_len] = '\0';
-		if (hira_is_hidden_ctx(tmp))
-			return -EINVAL;
-	}
-#endif
-
 	/* An empty security context is never valid. */
 	if (!scontext_len)
 		return -EINVAL;
 
+#ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
+	/* Copy with room for the invalid-context marker and mutate hidden
+	 * root-framework labels so normal policy validation rejects them
+	 * with the same timing as any other invalid context.
+	 */
+	scontext2 = kmalloc(scontext_len + 2, gfp_flags);
+	if (!scontext2)
+		return -ENOMEM;
+	memcpy(scontext2, scontext, scontext_len);
+	scontext2[scontext_len] = '\0';
+	if (hira_mask_should_hide())
+		hira_mutate_hidden_ctx(scontext2);
+#else
 	/* Copy the string to allow changes and ensure a NUL terminator */
 	scontext2 = kmemdup_nul(scontext, scontext_len, gfp_flags);
+#endif
 	if (!scontext2)
 		return -ENOMEM;
 
