@@ -95,8 +95,23 @@ static void try_umount(const char *mnt, int flags)
     ksu_umount_mnt(mnt, &path, flags);
 }
 
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+extern void susfs_try_umount(uid_t target_uid);
+
+void ksu_try_umount(const char *mnt, bool check_mnt, int flags, uid_t uid)
+{
+#ifdef CONFIG_KSU_SUSFS_ENABLE_LOG
+	pr_info("susfs: umounting '%s' for uid: %d\n", mnt, uid);
+#endif
+	try_umount(mnt, flags);
+}
+#endif
+
 struct umount_tw {
 	struct callback_head cb;
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+	uid_t uid;
+#endif
 };
 
 static void umount_tw_func(struct callback_head *cb)
@@ -111,6 +126,9 @@ static void umount_tw_func(struct callback_head *cb)
         try_umount(entry->umountable, entry->flags);
     }
     up_read(&mount_list_lock);
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+	susfs_try_umount(tw->uid);
+#endif
 
 	revert_creds(saved);
 
@@ -166,6 +184,9 @@ int ksu_handle_umount(uid_t old_uid, uid_t new_uid)
 		return 0;
 
 	tw->cb.func = umount_tw_func;
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+	tw->uid = new_uid;
+#endif
 
 	int err = task_work_add(current, &tw->cb, TWA_RESUME);
 	if (err) {

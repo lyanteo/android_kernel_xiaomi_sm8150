@@ -115,6 +115,10 @@ static int do_report_event(void __user *arg)
 	switch (cmd.event) {
 	case EVENT_POST_FS_DATA: {
 		static bool post_fs_data_lock = false;
+#ifdef CONFIG_KSU_SUSFS
+		extern void susfs_on_post_fs_data(void);
+		susfs_on_post_fs_data();
+#endif
 		if (!post_fs_data_lock) {
 			post_fs_data_lock = true;
 			if (ksu_late_loaded) {

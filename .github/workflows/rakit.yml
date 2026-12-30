@@ -40,7 +40,7 @@ jobs:
           $M vendor/sm8150-qgki_defconfig
           ARCH=arm64 scripts/kconfig/merge_config.sh -m -O out out/.config $C/vendor/xiaomi/sm8150-common.config $C/vendor/xiaomi/vayu.config $C/vendor/xiaomi/hira-vayu.config | grep -iE "warn|redef" | head -20 || true
           $M olddefconfig
-          grep -E "^CONFIG_(LTO|CFI|KSU|KPROBES|ASHMEM|ION|ANDROID_BINDERFS|MACH_XIAOMI|QCA_CLD|PSTORE|LOCALVERSION|TOUCHSCREEN_NT|BUILD_ARM64|PANIC_TIMEOUT|SDCARD_FS|CONFIGFS_FS)" out/.config; grep -c "=m$" out/.config || true
+          grep -E "^CONFIG_(LTO|CFI|KSU|KPROBES|ASHMEM|ION|ANDROID_BINDERFS|MACH_XIAOMI|QCA_CLD|PSTORE|LOCALVERSION|TOUCHSCREEN_NT|BUILD_ARM64|PANIC_TIMEOUT|SDCARD_FS|CONFIGFS_FS)" out/.config; grep -E "^CONFIG_KSU_SUSFS" out/.config; grep -c "=m$" out/.config || true
       - name: Rakit
         run: |
           cd k; mkdir -p $HOME/cw; ln -sf /usr/bin/ccache $HOME/cw/clang; export CCACHE_PATH=$HOME/tc54/bin PATH=$HOME/cw:$HOME/tc54/bin:$PATH
@@ -60,6 +60,7 @@ jobs:
             O=$(find $B/dts -name "vayu-sm8150-overlay.dtbo" | head -1); [ -n "$O" ] && cp $O hasil/
             find k/out -name "*.ko" | sed 's#k/out/##' > hasil/modul.txt
           fi
+          if [ -d k/susfs4ksu ]; then (cd k/susfs4ksu && zip -r "$GITHUB_WORKSPACE/hasil/susfs4ksu.zip" .); fi
           cp k/out/.config hasil/config; grep -nE "error:|Error [0-9]|undefined (symbol|reference)" rakit.log | head -80 > hasil/error.txt; tail -200 rakit.log > hasil/akhir.log
           find hasil -size 0 -delete; ls -l hasil
       - name: Aplikasi KernelSU-Next

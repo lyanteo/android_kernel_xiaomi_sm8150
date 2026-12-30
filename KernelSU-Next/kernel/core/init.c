@@ -119,6 +119,11 @@ int __init kernelsu_init(void)
         return -ENOSYS;
     }
 
+#ifdef CONFIG_KSU_SUSFS
+	extern void susfs_init(void);
+	susfs_init();
+#endif
+
 	ksu_feature_init();
 
 	ksu_sulog_init();
