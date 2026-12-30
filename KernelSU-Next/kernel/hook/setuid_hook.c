@@ -13,6 +13,9 @@
 #include <linux/uidgid.h>
 
 #include "policy/allowlist.h"
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+#include <linux/susfs_def.h>
+#endif
 #include "hook/setuid_hook.h"
 #include "klog.h" // IWYU pragma: keep
 #include "manager/manager_identity.h"
@@ -64,6 +67,13 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
 	} else {
 #ifdef KSU_KPROBES_HOOK
 		ksu_clear_task_tracepoint_flag_if_needed(current);
+#endif
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+		if (is_appuid(new_uid) || is_isolated_process(new_uid)) {
+			task_lock(current);
+			current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC;
+			task_unlock(current);
+		}
 #endif
     }
 
