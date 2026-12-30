@@ -57,23 +57,20 @@ static inline void hira_mutate_hidden_ctx(char *s)
 		"u:r:ksu:", "u:r:su:", "u:r:su_system:",
 		"ksu_file", "xposed_data", "xposed_file", "zygisk_file"
 	};
-	unsigned int i, n;
-	char *p, *end;
+	unsigned int i, len;
+	char *p;
 
 	if (!s)
 		return;
-	n = strlen(s);
 	for (i = 0; i < ARRAY_SIZE(tokens); i++) {
 		p = strstr(s, tokens[i]);
 		if (!p)
 			continue;
-		end = p + strlen(tokens[i]);
-		while (*end == ':')
-			end++;
-		if (end - s + 1 >= n + 2)
-			return;
-		memmove(end + 1, end, strlen(end) + 1);
-		*end = 'X';
+		len = strlen(tokens[i]);
+		/* Replace the last character of the type token in place,
+		 * keeping the context length identical to the original.
+		 */
+		p[len - 1] = 'X';
 		return;
 	}
 }

@@ -1135,13 +1135,15 @@ static bool hira_mask_av(struct policydb *policydb, struct sidtab *sidtab,
 			hide = true;
 		kfree(tstr);
 	}
-	if (!hide && avd && sctx && tctx && ssid == tsid &&
+	/* Hide the injected system_server execmem allow from app UID queries.
+	 * Return early (caller sends avd from avd_init: allowed=0) so the
+	 * normal policy computation cannot re-add the permission.
+	 */
+	if (!hide && sctx && tctx && ssid == tsid &&
 	    tclass == SECCLASS_PROCESS &&
 	    !strcmp(sym_name(policydb, SYM_TYPES, sctx->type - 1),
-		    "system_server")) {
-		avd->allowed &= ~PROCESS__EXECMEM;
-		avd->auditallow &= ~PROCESS__EXECMEM;
-	}
+		    "system_server"))
+		hide = true;
 	return hide;
 }
 #endif

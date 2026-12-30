@@ -55,12 +55,12 @@ struct page *selinux_kernel_status_page(struct selinux_state *state)
 			status->sequence = 0;
 			status->enforcing = enforcing_enabled(state);
 			/*
-			 * NOTE: the next policyload event shall set
-			 * a positive value on the status->policyload,
-			 * although it may not be 1, but never zero.
-			 * So, application can know it was updated.
+			 * HIRATEAM: if the status page is first allocated after
+			 * the initial policy load (KernelSU does this during early
+			 * boot), inherit the current granting seqno so userspace
+			 * sees policyload == access.avd.seqno, as on a stock boot.
 			 */
-			status->policyload = 0;
+			status->policyload = state->ss->latest_granting;
 			status->deny_unknown =
 				!security_get_allow_unknown(state);
 		}
