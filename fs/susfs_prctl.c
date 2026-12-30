@@ -15,9 +15,14 @@
 #define KERNEL_SU_OPTION 0xDEADBEEF
 
 extern bool is_ksu_domain(void);
+extern bool is_zygote(const struct cred *cred);
 bool susfs_is_current_ksu_domain(void)
 {
 	return is_ksu_domain();
+}
+bool susfs_is_current_zygote_domain(void)
+{
+	return is_zygote(current_cred());
 }
 
 #ifdef CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT
