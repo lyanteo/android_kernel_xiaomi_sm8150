@@ -17,6 +17,7 @@
 #include <linux/delay.h>
 #include "policy/feature.h"
 #include "include/ksu.h"
+#include "ss/services.h"
 #include  "uapi/feature.h"
 #include "selinux/selinux.h"
 #include "feature/selinux_hide.h"
