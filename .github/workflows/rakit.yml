@@ -63,6 +63,42 @@ jobs:
           if [ -d k/susfs4ksu ]; then (cd k/susfs4ksu && zip -r "$GITHUB_WORKSPACE/hasil/susfs4ksu.zip" .); fi
           cp k/out/.config hasil/config; grep -nE "error:|Error [0-9]|undefined (symbol|reference)" rakit.log | head -80 > hasil/error.txt; tail -200 rakit.log > hasil/akhir.log
           find hasil -size 0 -delete; ls -l hasil
+      - name: Kemas AnyKernel3
+        if: always()
+        run: |
+          set -e
+          [ -f hasil/Image.gz ] || exit 0
+          mkdir -p ak3
+          curl -sfL https://codeload.github.com/osm0sis/AnyKernel3/tar.gz/refs/heads/master | tar xz --strip-components=1 -C ak3
+          curl -sfL https://raw.githubusercontent.com/dabao1955/kernel_build_action/c34eb1da82df79495a256b353611e961ab5ea1d1/mkdtboimg.py -o ak3/mkdtboimg.py
+          cp hasil/Image.gz ak3/Image.gz
+          [ -f hasil/dtb.gz ] && gzip -dc hasil/dtb.gz > ak3/dtb
+          [ -f hasil/vayu-sm8150-overlay.dtbo ] && python3 ak3/mkdtboimg.py create ak3/dtbo.img --page_size=4096 hasil/vayu-sm8150-overlay.dtbo
+          cat > ak3/anykernel.sh <<'EOF'
+          properties() { '
+          kernel.string=HiraTeam 5.4 SUSFS for POCO X3 Pro (vayu)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=vayu
+          device.name2=vayu_id
+          device.name3=M2102J20SG
+          supported.versions=10
+          '; }
+          BLOCK=/dev/block/bootdevice/by-name/boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=0;
+          . tools/ak3-core.sh;
+          dump_boot;
+          write_boot;
+          EOF
+          sed -i 's/^[[:space:]]*//' ak3/anykernel.sh
+          chmod 755 ak3/anykernel.sh
+          (cd ak3 && zip -r9 "$GITHUB_WORKSPACE/hasil/Hira54-SUSFS-vayu.zip" . -x mkdtboimg.py README.md LICENSE)
+          ls -lh hasil/Hira54-SUSFS-vayu.zip
       - name: Aplikasi KernelSU-Next
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
