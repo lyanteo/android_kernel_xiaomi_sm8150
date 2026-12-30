@@ -65,6 +65,7 @@
 #include "xfrm.h"
 #include "ebitmap.h"
 #include "audit.h"
+#include "../hira_mask.h"
 
 /* Policy capability names */
 const char *selinux_policycap_names[__POLICYDB_CAPABILITY_MAX] = {
@@ -1029,6 +1030,13 @@ void security_compute_xperms_decision(struct selinux_state *state,
 	policydb = &state->ss->policydb;
 	sidtab = state->ss->sidtab;
 
+#ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
+	if (hira_mask_av(policydb, sidtab, ssid, tsid)) {
+		read_unlock(&state->ss->policy_rwlock);
+		return;
+	}
+#endif
+
 	scontext = sidtab_search(sidtab, ssid);
 	if (!scontext) {
 		pr_err("SELinux: %s:  unrecognized SID %d\n",
@@ -1093,6 +1101,37 @@ allow:
  * Compute a set of access vector decisions based on the
  * SID pair (@ssid, @tsid) for the permissions in @tclass.
  */
+#ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
+/* Hide KSU/Xposed/Zygisk policy labels from ordinary app UID access queries.
+ * Called with policy_rwlock held; context_struct_to_string uses GFP_ATOMIC.
+ */
+static bool hira_mask_av(struct policydb *policydb, struct sidtab *sidtab,
+			 u32 ssid, u32 tsid)
+{
+	struct context *sctx, *tctx;
+	char *sstr = NULL, *tstr = NULL;
+	u32 slen = 0, tlen = 0;
+	bool hide = false;
+
+	if (!hira_mask_should_hide())
+		return false;
+
+	sctx = sidtab_search(sidtab, ssid);
+	tctx = sidtab_search(sidtab, tsid);
+	if (sctx && !context_struct_to_string(policydb, sctx, &sstr, &slen)) {
+		if (hira_is_hidden_ctx(sstr))
+			hide = true;
+		kfree(sstr);
+	}
+	if (!hide && tctx && !context_struct_to_string(policydb, tctx, &tstr, &tlen)) {
+		if (hira_is_hidden_ctx(tstr))
+			hide = true;
+		kfree(tstr);
+	}
+	return hide;
+}
+#endif
+
 void security_compute_av(struct selinux_state *state,
 			 u32 ssid,
 			 u32 tsid,
@@ -1113,6 +1152,13 @@ void security_compute_av(struct selinux_state *state,
 
 	policydb = &state->ss->policydb;
 	sidtab = state->ss->sidtab;
+
+#ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
+	if (hira_mask_av(policydb, sidtab, ssid, tsid)) {
+		read_unlock(&state->ss->policy_rwlock);
+		return;
+	}
+#endif
 
 	scontext = sidtab_search(sidtab, ssid);
 	if (!scontext) {
@@ -1167,6 +1213,13 @@ void security_compute_av_user(struct selinux_state *state,
 
 	policydb = &state->ss->policydb;
 	sidtab = state->ss->sidtab;
+
+#ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
+	if (hira_mask_av(policydb, sidtab, ssid, tsid)) {
+		read_unlock(&state->ss->policy_rwlock);
+		return;
+	}
+#endif
 
 	scontext = sidtab_search(sidtab, ssid);
 	if (!scontext) {
@@ -1341,6 +1394,17 @@ static int security_sid_to_context_core(struct selinux_state *state,
 out_unlock:
 	read_unlock(&state->ss->policy_rwlock);
 out:
+#ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
+	if (!rc && hira_mask_should_hide() && *scontext &&
+	    hira_is_hidden_ctx(*scontext)) {
+		char *masked = hira_mask_context(*scontext, GFP_KERNEL);
+		if (masked) {
+			kfree(*scontext);
+			*scontext = masked;
+			*scontext_len = strlen(masked) + 1;
+		}
+	}
+#endif
 	return rc;
 
 }
@@ -1516,6 +1580,16 @@ static int security_context_to_sid_core(struct selinux_state *state,
 	char *scontext2, *str = NULL;
 	struct context context;
 	int rc = 0;
+
+#ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
+	if (hira_mask_should_hide() && scontext_len && scontext_len <= 256) {
+		char tmp[257];
+		memcpy(tmp, scontext, scontext_len);
+		tmp[scontext_len] = '\0';
+		if (hira_is_hidden_ctx(tmp))
+			return -EINVAL;
+	}
+#endif
 
 	/* An empty security context is never valid. */
 	if (!scontext_len)
