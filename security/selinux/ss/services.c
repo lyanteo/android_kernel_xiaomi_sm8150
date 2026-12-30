@@ -67,6 +67,11 @@
 #include "audit.h"
 #include "../hira_mask.h"
 
+#ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
+static bool hira_mask_av(struct policydb *policydb, struct sidtab *sidtab,
+			 u32 ssid, u32 tsid);
+#endif
+
 /* Policy capability names */
 const char *selinux_policycap_names[__POLICYDB_CAPABILITY_MAX] = {
 	"network_peer_controls",
