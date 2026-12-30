@@ -5,15 +5,26 @@
 #include <linux/cred.h>
 #include <linux/slab.h>
 #include <linux/string.h>
+#include "../../KernelSU-Next/kernel/manager/manager_identity.h"
+extern bool __ksu_is_allow_uid_for_current(uid_t uid);
 
 #ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
 
 /* Only mask SELinux policy queries coming from ordinary app UIDs.
- * Root, system_server and KernelSU manager keep the real policy view.
+ * Root, system_server, KernelSU manager and root-granted apps keep
+ * the real policy view so su escalation and module installation work.
  */
 static inline bool hira_mask_should_hide(void)
 {
-	return current_uid().val >= 10000;
+	uid_t uid = current_uid().val;
+
+	if (uid < 10000)
+		return false;
+	if (is_uid_manager(uid))
+		return false;
+	if (__ksu_is_allow_uid_for_current(uid))
+		return false;
+	return true;
 }
 
 static inline bool hira_is_hidden_ctx(const char *s)
