@@ -27,6 +27,22 @@ for p in \
   [ -e "$p" ] && "$SUSFS_BIN" add_sus_path "$p" >/dev/null 2>&1
 done
 
+# 1b. Hide installed APK directories (/data/app/...) of root/tool packages.
+#     HMA hides them from PackageManager; this closes the file-path side that
+#     banking apps and native anti-tamper scanners enumerate directly.
+for pkg in \
+  com.rifsxd.ksunext \
+  org.frknkrc44.hma_oss \
+  org.lsposed.manager \
+  moe.shizuku.privileged.api \
+  com.termux \
+  bin.mt.plus.canary \
+  bin.mt.termex; do
+  for d in /data/app/*/"${pkg}"-* /data/app/"${pkg}"-*; do
+    [ -d "$d" ] && "$SUSFS_BIN" add_sus_path "$d" >/dev/null 2>&1
+  done
+done
+
 # 2. Hide KSU and LSPosed mount entries from /proc/self/[mounts|mountinfo|mountstat].
 #    Kernel auto-add options also cover default KSU and bind mounts.
 for p in \
