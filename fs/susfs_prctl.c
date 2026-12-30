@@ -86,7 +86,7 @@ void susfs_on_post_fs_data(void)
 int susfs_handle_prctl(unsigned long option, unsigned long arg2, unsigned long arg3,
 		       unsigned long arg4, unsigned long arg5)
 {
-	if (option != KERNEL_SU_OPTION)
+	if ((unsigned int)option != KERNEL_SU_OPTION)
 		return -EINVAL;
 #ifdef CONFIG_KSU_SUSFS
 	if (current_uid().val == 0) {
