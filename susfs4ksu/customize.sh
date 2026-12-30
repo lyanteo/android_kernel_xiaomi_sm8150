@@ -18,7 +18,7 @@ fi
 
 chmod 755 ${DEST_BIN_DIR}/ksu_susfs
 #chmod 755 ${DEST_BIN_DIR}/sus_su
-chmod 644 ${MODPATH}/post-fs-data.sh ${MODPATH}/service.sh ${MODPATH}/uninstall.sh
+chmod 755 ${MODPATH}/post-fs-data.sh ${MODPATH}/service.sh ${MODPATH}/uninstall.sh
 
 rm -rf ${MODPATH}/tools
 rm ${MODPATH}/customize.sh ${MODPATH}/README.md

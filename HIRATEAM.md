@@ -5,10 +5,14 @@ Ditambah agar ROM MIUI Android 10 bisa memakai kernel 5.4. Masih percobaan.
 
 ## Merakit
 Actions > Rakit kernel 5.4 vayu > Run workflow. Hasil ada di bagian Artifacts:
-Image.gz, dtb.gz, vayu-sm8150-overlay.dtbo. Hasil ini belum berupa ZIP siap flash.
+Hira54-SUSFS-vayu.zip (AnyKernel3, siap flash), susfs4ksu.zip (modul KSU),
+Image.gz, dtb.gz, vayu-sm8150-overlay.dtbo, config, dan APK KernelSU-Next v3.4.0.
 
 ## Yang ditambah
 - KernelSU-Next v3.4.0-legacy, kait langsung di source (bukan kprobes). Aplikasinya harus v3.4.0 (33294)
+- SUSFS v1.5.5 untuk sembunyikan path, mount, kstat, maps, uname, dan cmdline dari app non-root.
+  Pasang susfs4ksu.zip lewat modul KernelSU-Next setelah flash kernel. Aturan ada di
+  susfs4ksu/post-fs-data.sh. CONFIG_KSU_SUSFS_SUS_SU sengaja mati (tidak cocok dengan kait manual).
 - sdcardfs untuk memori internal Android 10
 - node baterai, charger, top_app, dan wakelocks yang dicari MIUI
 - perintah WiFi Aware lama, supaya Android tidak mengulang tanpa henti

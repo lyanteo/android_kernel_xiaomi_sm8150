@@ -1,7 +1,6 @@
 id=susfs4ksu
-name=SUSFS-FOR-KERNELSU
-version=v1.5.5
+name=HiraTeam SUSFS for KernelSU-Next
+version=v1.5.5-hira
 versionCode=105005
-author=simonpunk@gitlab.com
-description=An addon root hiding service for KernelSU compiled with patched kernel source.
-
+author=simonpunk (upstream), HiraTeam (vayu port)
+description=SUSFS v1.5.5 root hiding module for HiraTeam 5.4 KSU-Next v3.4 kernel on POCO X3 Pro (vayu).
