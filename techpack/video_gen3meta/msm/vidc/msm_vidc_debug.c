@@ -6,12 +6,15 @@
 #define CREATE_TRACE_POINTS
 #define MAX_SSR_STRING_LEN 64
 #define MAX_DEBUG_LEVEL_STRING_LEN 15
+#include <linux/moduleparam.h>
 #include "msm_vidc_debug.h"
 #include "vidc_hfi_api.h"
 
 int msm_vidc_debug = VIDC_ERR | FW_PRINTK | VIDC_PRINTK |
 	FW_ERROR | FW_FATAL | FW_FTRACE;
 EXPORT_SYMBOL(msm_vidc_debug);
+/* same as debugfs debug_level, which this kernel does not have */
+module_param_named(debug_level, msm_vidc_debug, int, 0600);
 
 bool msm_vidc_lossless_encode = !true;
 EXPORT_SYMBOL(msm_vidc_lossless_encode);
