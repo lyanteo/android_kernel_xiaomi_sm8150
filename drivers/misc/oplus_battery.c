@@ -14,7 +14,8 @@
 static int gauge_mah(enum power_supply_property psp, int *mah)
 {
 	union power_supply_propval val = { 0, };
-	struct power_supply *psy = power_supply_get_by_name("bms");
+	/* "bms" answers every property with 0, the charger driver asks the gauge */
+	struct power_supply *psy = power_supply_get_by_name("battery");
 	int rc;
 
 	if (!psy)
@@ -23,8 +24,8 @@ static int gauge_mah(enum power_supply_property psp, int *mah)
 	power_supply_put(psy);
 	if (rc)
 		return rc;
-	if (val.intval < 0)
-		return -EINVAL;
+	if (val.intval <= 0)
+		return -ENODATA;
 	*mah = val.intval / 1000;
 	return 0;
 }
@@ -54,7 +55,7 @@ static ssize_t battery_soh_show(struct device *dev,
 		rc = gauge_mah(POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN, &design);
 	if (rc)
 		return rc;
-	if (!full || !design)
+	if (!design)
 		return -ENODATA;
 	return scnprintf(buf, PAGE_SIZE, "%d\n",
 			 min(100, DIV_ROUND_CLOSEST(full * 100, design)));
