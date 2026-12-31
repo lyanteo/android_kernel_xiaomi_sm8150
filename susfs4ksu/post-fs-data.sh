@@ -6,34 +6,28 @@ SUSFS_BIN=/data/adb/ksu/bin/ksu_susfs
 
 [ -x "$SUSFS_BIN" ] || exit 0
 
-# 1. Hide root, manager, LSPosed, HMA and module paths (inode based).
+# IMPORTANT: never add_sus_path on KSU manager, HMA-OSS or LSPosed Manager's
+# own /data/data and /data/app directories. SUSFS hides them from their own
+# non-root process too, which breaks root management and HMA concealment.
+
+# 1. Hide root working dirs and tool app data dirs (inode based).
 #    Must run after KSU module mounts have settled. Do not add /sdcard subpaths.
 for p in \
   /data/adb \
   /data/adb/ksu \
   /data/adb/modules \
   /debug_ramdisk \
-  /data/data/com.rifsxd.ksunext \
-  /data/data/org.lsposed.manager \
-  /data/data/org.frknkrc44.hma_oss \
   /data/data/moe.shizuku.privileged.api \
   /data/data/com.termux \
   /data/data/bin.mt.plus.canary \
   /data/data/bin.mt.termex \
-  /data/user/0/com.rifsxd.ksunext \
-  /data/user/0/org.lsposed.manager \
-  /data/user/0/org.frknkrc44.hma_oss \
   /data/user/0/moe.shizuku.privileged.api; do
   [ -e "$p" ] && "$SUSFS_BIN" add_sus_path "$p" >/dev/null 2>&1
 done
 
-# 1b. Hide installed APK directories (/data/app/...) of root/tool packages.
-#     HMA hides them from PackageManager; this closes the file-path side that
-#     banking apps and native anti-tamper scanners enumerate directly.
+# 1b. Hide installed APK directories (/data/app/...) of tool packages.
+#     HMA handles PackageManager; this closes direct file-path enumeration.
 for pkg in \
-  com.rifsxd.ksunext \
-  org.frknkrc44.hma_oss \
-  org.lsposed.manager \
   moe.shizuku.privileged.api \
   com.termux \
   bin.mt.plus.canary \
