@@ -1421,6 +1421,21 @@ static ssize_t typec_mode_show(struct device *dev,
 }
 static struct device_attribute hira_usb_typec_mode = __ATTR_RO(typec_mode);
 
+/* a device is plugged in and the phone is the host */
+static ssize_t otg_online_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	int val = 0, rc;
+
+	rc = smb5_iio_get_prop(hira_usb_chg(dev), PSY_IIO_TYPEC_MODE, &val);
+	if (rc < 0)
+		return rc;
+	return scnprintf(buf, PAGE_SIZE, "%d\n",
+			 val == QTI_POWER_SUPPLY_TYPEC_SINK ||
+			 val == QTI_POWER_SUPPLY_TYPEC_SINK_POWERED_CABLE);
+}
+static struct device_attribute hira_usb_otg_online = __ATTR_RO(otg_online);
+
 #define HIRA_USB_RO(_nama, _ch)						\
 static ssize_t _nama##_show(struct device *dev,				\
 			    struct device_attribute *attr, char *buf)	\
@@ -1449,7 +1464,7 @@ static struct device_attribute hira_usb_input_current_now = __ATTR_RO(input_curr
 static struct attribute *hira_usb_attrs[] = {
 	&hira_usb_real_type.attr, &hira_usb_typec_mode.attr,
 	&hira_usb_pd_active.attr, &hira_usb_apdo_max.attr,
-	&hira_usb_typec_cc_orientation.attr,
+	&hira_usb_typec_cc_orientation.attr, &hira_usb_otg_online.attr,
 	&hira_usb_input_current_now.attr, NULL,
 };
 ATTRIBUTE_GROUPS(hira_usb);
