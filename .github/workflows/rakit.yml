@@ -2,7 +2,7 @@ name: Rakit kernel 5.4 vayu
 on:
   workflow_dispatch:
   push:
-    branches: [ksu-3.4, mglru, mglru-debug, release]
+    branches: [ksu-3.4, mglru, mglru-debug, release, cos17]
 permissions:
   contents: read
 jobs:
