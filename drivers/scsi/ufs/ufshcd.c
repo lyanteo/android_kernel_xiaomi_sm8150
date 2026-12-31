@@ -37,6 +37,7 @@
  * license terms, and distributes only under these terms.
  */
 
+#include <linux/iopoll.h>
 #include <linux/async.h>
 #include <linux/devfreq.h>
 #include <linux/nls.h>
@@ -2164,10 +2165,27 @@ static inline void ufshcd_hba_capabilities(struct ufs_hba *hba)
  */
 static inline bool ufshcd_ready_for_uic_cmd(struct ufs_hba *hba)
 {
-	if (ufshcd_readl(hba, REG_CONTROLLER_STATUS) & UIC_COMMAND_READY)
-		return true;
-	else
-		return false;
+	u32 val;
+
+	/* Called with the host lock held: only bridge a short busy period */
+	return !readl_poll_timeout_atomic(hba->mmio_base + REG_CONTROLLER_STATUS,
+					  val, val & UIC_COMMAND_READY, 10, 1000);
+}
+
+/*
+ * While the controller enters or leaves auto hibern8 on its own it reports that
+ * it is not ready for UIC commands. Wait for that to pass instead of failing
+ * the command. May sleep, call it before taking the host lock.
+ */
+static void ufshcd_wait_uic_ready(struct ufs_hba *hba)
+{
+	u32 val;
+
+	if (readl_poll_timeout(hba->mmio_base + REG_CONTROLLER_STATUS, val,
+			       val & UIC_COMMAND_READY, 50,
+			       UIC_CMD_TIMEOUT * 1000))
+		dev_err(hba->dev, "%s: still not ready, status 0x%x\n",
+			__func__, val);
 }
 
 /**
@@ -2291,6 +2309,7 @@ int ufshcd_send_uic_cmd(struct ufs_hba *hba, struct uic_command *uic_cmd)
 	ufshcd_hold(hba, false);
 	mutex_lock(&hba->uic_cmd_mutex);
 	ufshcd_add_delay_before_dme_cmd(hba);
+	ufshcd_wait_uic_ready(hba);
 
 	spin_lock_irqsave(hba->host->host_lock, flags);
 	ret = __ufshcd_send_uic_cmd(hba, uic_cmd, true);
@@ -4041,6 +4060,7 @@ static int ufshcd_uic_pwr_ctrl(struct ufs_hba *hba, struct uic_command *cmd)
 	mutex_lock(&hba->uic_cmd_mutex);
 	init_completion(&uic_async_done);
 	ufshcd_add_delay_before_dme_cmd(hba);
+	ufshcd_wait_uic_ready(hba);
 
 	spin_lock_irqsave(hba->host->host_lock, flags);
 	if (ufshcd_is_link_broken(hba)) {
