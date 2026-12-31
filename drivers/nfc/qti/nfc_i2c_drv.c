@@ -167,6 +167,15 @@ ssize_t nfc_i2c_dev_read(struct file *filp, char __user *buf,
 			if (gpio_get_value(nfc_dev->gpio.irq))
 				break;
 
+			/*
+			 * The HAL closes the node while its reader thread still
+			 * waits here (stale data flush at start up).
+			 */
+			if (nfc_dev->release_read) {
+				ret = 0;
+				goto err;
+			}
+
 			if (!gpio_get_value(nfc_dev->gpio.ven)) {
 				pr_info("%s: ven low in read !\n", __func__);
 				ret = -ENODEV;
@@ -268,6 +277,7 @@ static const struct file_operations nfc_i2c_dev_fops = {
 	.read = nfc_i2c_dev_read,
 	.write = nfc_i2c_dev_write,
 	.open = nfc_dev_open,
+	.flush = nfc_dev_flush,
 	.release = nfc_dev_close,
 	.unlocked_ioctl = nfc_dev_ioctl,
 };

@@ -226,6 +226,8 @@ struct nfc_dev {
 	bool nfc_ven_enabled;
 	bool is_vreg_enabled;
 	bool is_ese_session_active;
+	/* the node is being closed, let a waiting reader go */
+	bool release_read;
 	union {
 		struct i2c_dev i2c_dev;
 		struct i3c_dev i3c_dev;
@@ -253,6 +255,7 @@ struct nfc_dev {
 
 int nfc_dev_open(struct inode *inode, struct file *filp);
 int nfc_dev_close(struct inode *inode, struct file *filp);
+int nfc_dev_flush(struct file *filp, fl_owner_t id);
 long nfc_dev_ioctl(struct file *pfile, unsigned int cmd, unsigned long arg);
 int nfc_parse_dt(struct device *dev, struct platform_gpio *nfc_gpio,
 		 struct platform_ldo *ldo, uint8_t interface);

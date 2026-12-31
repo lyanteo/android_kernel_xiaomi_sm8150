@@ -985,3 +985,22 @@ done:
 
 	return ret;
 }
+
+int nfc_dev_flush(struct file *filp, fl_owner_t id)
+{
+	struct nfc_dev *nfc_dev = filp->private_data;
+
+	if (!nfc_dev)
+		return -ENODEV;
+
+	/* let a reader that waits for the chip go, close() would hang on it */
+	if (!mutex_trylock(&nfc_dev->read_mutex)) {
+		nfc_dev->release_read = true;
+		nfc_dev->nfc_disable_intr(nfc_dev);
+		wake_up(&nfc_dev->read_wq);
+		mutex_lock(&nfc_dev->read_mutex);
+		nfc_dev->release_read = false;
+	}
+	mutex_unlock(&nfc_dev->read_mutex);
+	return 0;
+}
