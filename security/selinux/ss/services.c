@@ -68,6 +68,9 @@
 #include "../hira_mask.h"
 
 #ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
+static int context_struct_to_string(struct policydb *policydb,
+				    struct context *context,
+				    char **scontext, u32 *scontext_len);
 #define HIRA_HIDDEN_SID_MAX 32
 static u32 hira_hidden_sids[HIRA_HIDDEN_SID_MAX];
 static int hira_hidden_sid_count;
