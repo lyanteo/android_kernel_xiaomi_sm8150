@@ -3357,32 +3357,6 @@ static void ufs_qcom_print_utp_hci_testbus(struct ufs_hba *hba)
 	kfree(testbus);
 }
 
-static void ufshcd_print_fsm_state(struct ufs_hba *hba)
-{
-	int err = 0, tx_fsm_val = 0, rx_fsm_val = 0;
-	unsigned long flags;
-
-	spin_lock_irqsave(hba->host->host_lock, flags);
-	if (hba->active_uic_cmd) {
-		spin_unlock_irqrestore(hba->host->host_lock, flags);
-		return;
-	}
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
-
-	err = ufshcd_dme_get(hba,
-			     UIC_ARG_MIB_SEL(MPHY_TX_FSM_STATE,
-					     UIC_ARG_MPHY_TX_GEN_SEL_INDEX(0)),
-			     &tx_fsm_val);
-	dev_err(hba->dev, "%s: TX_FSM_STATE = %u, err = %d\n", __func__,
-		tx_fsm_val, err);
-	err = ufshcd_dme_get(hba,
-			     UIC_ARG_MIB_SEL(MPHY_RX_FSM_STATE,
-					     UIC_ARG_MPHY_RX_GEN_SEL_INDEX(0)),
-			     &rx_fsm_val);
-	dev_err(hba->dev, "%s: RX_FSM_STATE = %u, err = %d\n", __func__,
-		rx_fsm_val, err);
-}
-
 static void ufs_qcom_dump_dbg_regs(struct ufs_hba *hba)
 {
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
@@ -3404,7 +3378,10 @@ static void ufs_qcom_dump_dbg_regs(struct ufs_hba *hba)
 		ufs_qcom_print_utp_hci_testbus(hba);
 		usleep_range(1000, 1100);
 		ufs_qcom_phy_dbg_register_dump(phy);
-		ufshcd_print_fsm_state(hba);
+		/*
+		 * No DME reads here: this also runs from the clock gating work
+		 * with uic_cmd_mutex held. They would wait for that very work.
+		 */
 	}
 }
 
