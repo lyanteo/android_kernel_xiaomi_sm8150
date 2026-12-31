@@ -20,15 +20,53 @@ jobs:
         run: |
           mkdir -p out
           java -jar /tmp/apktool.jar d -f -o out/smali k/tools/services_stock.jar
-      - name: Inspect
+      - name: Patch PackageManagerService
         run: |
-          find out/smali -name 'PackageManagerService*.smali' > out/pm_files.txt
-          grep -nE '^\.method .*(getInstalledPackages|getInstalledApplications|getPackageInfo|getApplicationInfo|queryIntentActivities|getPackagesForUid)' $(cat out/pm_files.txt) > out/methods.txt || true
-          cat out/methods.txt | head -60
+          cp k/tools/HiraPMHide.smali out/smali/smali/com/android/server/pm/HiraPMHide.smali
+          python3 k/tools/patch_pm.py out/smali/smali/com/android/server/pm/PackageManagerService.smali
+      - name: Rebuild services.jar
+        run: |
+          java -jar /tmp/apktool.jar b -f -o out/services.jar out/smali
+          ls -lh out/services.jar
+      - name: Package KSU module
+        run: |
+          mkdir -p out/module/system/framework/oat/arm64
+          cp out/services.jar out/module/system/framework/services.jar
+          : > out/module/system/framework/oat/arm64/services.odex.replace
+          : > out/module/system/framework/oat/arm64/services.vdex.replace
+          cat > out/module/module.prop <<'EOF'
+          id=hirapmhide
+          name=Hira PM Hide (services.jar)
+          version=v1.0
+          versionCode=1
+          author=HiraTeam
+          description=Systemless PackageManagerService package hiding for POCO X3 Pro MIUI 12 Android 10. Configure /data/adb/pm_hide/
+          EOF
+          sed -i 's/^          //' out/module/module.prop
+          cat > out/module/post-fs-data.sh <<'EOF'
+          #!/system/bin/sh
+          D=/data/adb/pm_hide
+          mkdir -p $D
+          [ -f $D/hide_packages ] || cat > $D/hide_packages <<'PKGS'
+          com.rifsxd.ksunext
+          org.frknkrc44.hma_oss
+          org.lsposed.manager
+          moe.shizuku.privileged.api
+          com.termux
+          bin.mt.plus.canary
+          bin.mt.termex
+          PKGS
+          sed -i 's/^          //' $D/hide_packages
+          [ -f $D/target_uids ] || : > $D/target_uids
+          EOF
+          sed -i 's/^          //' out/module/post-fs-data.sh
+          chmod 755 out/module/post-fs-data.sh
+          (cd out/module && zip -r9 "$GITHUB_WORKSPACE/HiraPMHide.zip" .)
+          ls -lh HiraPMHide.zip
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: pm-hide-inspect
+          name: hirapmhide
           path: |
-            out/pm_files.txt
-            out/methods.txt
-            out/smali/**/PackageManagerService.smali
+            HiraPMHide.zip
+            out/services.jar
