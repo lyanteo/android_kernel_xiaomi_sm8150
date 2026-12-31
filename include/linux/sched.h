@@ -618,6 +618,7 @@ struct walt_task_struct {
 	bool				misfit;
 	bool				rtg_high_prio;
 	u8				low_latency;
+	u8				oplus_ux;
 	u64				boost_period;
 	u64				boost_expires;
 	u64				last_sleep_ts;

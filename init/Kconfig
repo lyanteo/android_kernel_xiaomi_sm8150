@@ -491,6 +491,14 @@ config SCHED_WALT
 	used to guide task placement as well as task frequency requirements
 	for cpufreq governors.
 
+config OPLUS_UX_BRIDGE
+	bool "Thread hints of ColorOS on top of WALT"
+	depends on SCHED_WALT
+	help
+	  Takes the UX thread hints that ColorOS writes to
+	  /proc/oplus_scheduler/sched_assist and gives the marked threads a
+	  bonus at wakeup.
+
 config BSD_PROCESS_ACCT
 	bool "BSD Process Accounting"
 	depends on MULTIUSER

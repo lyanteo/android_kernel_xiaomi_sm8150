@@ -4125,7 +4125,8 @@ place_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int initial)
 				se->vruntime = vruntime;
 				return;
 			} else if (task_rtg_high_prio(task_of(se)) ||
-					walt_procfs_low_latency_task(task_of(se))) {
+					walt_procfs_low_latency_task(task_of(se)) ||
+					oplus_ux_task(task_of(se))) {
 				vruntime -= thresh;
 				se->vruntime = vruntime;
 				return;
@@ -7064,7 +7065,8 @@ compute_energy(struct task_struct *p, int dst_cpu, struct perf_domain *pd)
 #ifdef CONFIG_SCHED_WALT
 static inline int wake_to_idle(struct task_struct *p)
 {
-	return (current->wts.wake_up_idle || p->wts.wake_up_idle);
+	return (current->wts.wake_up_idle || p->wts.wake_up_idle ||
+		oplus_ux_task(p));
 }
 #else
 static inline int wake_to_idle(struct task_struct *p)

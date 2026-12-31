@@ -1943,6 +1943,7 @@ retry:
 			util = cpu_util(cpu);
 
 			lt = (walt_low_latency_task(cpu_rq(cpu)->curr) ||
+				oplus_ux_task(cpu_rq(cpu)->curr) ||
 				walt_nr_rtg_high_prio(cpu));
 
 			/*

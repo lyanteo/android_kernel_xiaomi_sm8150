@@ -3090,6 +3090,22 @@ static inline bool walt_procfs_low_latency_task(struct task_struct *p)
 		(task_util(p) < sysctl_walt_low_latency_task_threshold);
 }
 
+#ifdef CONFIG_OPLUS_UX_BRIDGE
+extern bool oplus_ux_enabled;
+
+/* marked by ColorOS, see walt/oplus_ux.c. Threads that need most of a big CPU get no bonus. */
+static inline bool oplus_ux_task(struct task_struct *p)
+{
+	return READ_ONCE(p->wts.oplus_ux) && READ_ONCE(oplus_ux_enabled) &&
+		task_util(p) < 640;
+}
+#else
+static inline bool oplus_ux_task(struct task_struct *p)
+{
+	return false;
+}
+#endif
+
 /* Is frequency of two cpus synchronized with each other? */
 static inline int same_freq_domain(int src_cpu, int dst_cpu)
 {
