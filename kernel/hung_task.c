@@ -36,7 +36,7 @@ int __read_mostly sysctl_hung_task_check_count = PID_MAX_LIMIT;
  * if set to 1, khungtaskd skips monitoring tasks, which has
  * task_struct->hang_detection_enabled value not set, else monitors all tasks.
  */
-int sysctl_hung_task_selective_monitoring = 1;
+int sysctl_hung_task_selective_monitoring;
 
 /*
  * Limit number of tasks checked in a batch.
@@ -123,7 +123,11 @@ static void check_hung_task(struct task_struct *t, unsigned long timeout)
 
 	trace_sched_process_hang(t);
 
-	if (sysctl_hung_task_panic) {
+	/*
+	 * Only a task that waits for storage brings the phone down: nothing can
+	 * be logged to disk any more then, ramoops is the only record left.
+	 */
+	if (sysctl_hung_task_panic && t->in_iowait) {
 		console_verbose();
 		hung_task_show_lock = true;
 		hung_task_call_panic = true;
@@ -214,6 +218,8 @@ static void check_hung_uninterruptible_tasks(unsigned long timeout)
 	if (hung_task_show_lock)
 		debug_show_all_locks();
 	if (hung_task_call_panic) {
+		/* the worker that holds up the storage is rarely the one in iowait */
+		show_state_filter(TASK_UNINTERRUPTIBLE);
 		trigger_all_cpu_backtrace();
 		panic("hung_task: blocked tasks");
 	}
