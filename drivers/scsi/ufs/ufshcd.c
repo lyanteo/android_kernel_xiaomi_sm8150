@@ -1795,6 +1795,15 @@ static void ufshcd_gate_work(struct work_struct *work)
 		goto rel_lock;
 	}
 
+	/*
+	 * Gating was switched off through sysfs after this work was queued. The
+	 * clocks are still on, say so or nothing would ever gate them again.
+	 */
+	if (hba->clk_gating.active_reqs && !hba->clk_gating.is_enabled) {
+		hba->clk_gating.state = CLKS_ON;
+		goto rel_lock;
+	}
+
 	if (hba->clk_gating.active_reqs
 		|| hba->ufshcd_state != UFSHCD_STATE_OPERATIONAL
 		|| hba->lrb_in_use || hba->outstanding_tasks
@@ -1859,6 +1868,7 @@ static void __ufshcd_release(struct ufs_hba *hba)
 	hba->clk_gating.active_reqs--;
 
 	if (hba->clk_gating.active_reqs || hba->clk_gating.is_suspended ||
+	    hba->clk_gating.state != CLKS_ON ||
 	    hba->ufshcd_state != UFSHCD_STATE_OPERATIONAL ||
 	    hba->lrb_in_use || hba->outstanding_tasks ||
 	    hba->active_uic_cmd || hba->uic_async_done)
