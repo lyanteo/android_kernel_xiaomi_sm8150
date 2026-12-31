@@ -60,6 +60,10 @@ module_param(hira_lama, int, 0644);
 #define LAMA_BITRATE_SAVINGS	LAMA(0x83)
 #define LAMA_ROI_TYPE		LAMA(0x84)
 
+/* reserved words of the first plane */
+#define LAMA_INPUT_TAG		5
+#define LAMA_OUTPUT_TAG		6
+
 #define LAMA_BUF_CODECCONFIG	0x00020000
 #define LAMA_BUF_EOSEQ		0x00040000
 #define LAMA_BUF_DECODEONLY	0x00200000
@@ -420,6 +424,18 @@ static void hira_lama_qbuf(struct msm_vidc_inst *inst, struct v4l2_buffer *b)
 			b->m.planes[i].bytesused = min(b->m.planes[i].bytesused,
 						       b->m.planes[i].length);
 
+	if (inst->hira_c2 && b->index < VIDEO_MAX_FRAME) {
+		u32 *r = b->m.planes[0].reserved;
+
+		if (b->type == INPUT_MPLANE) {
+			inst->hira_in_tag[b->index] = r[LAMA_INPUT_TAG];
+			r[MSM_VIDC_INPUT_TAG_1] = r[LAMA_INPUT_TAG];
+			r[MSM_VIDC_INPUT_TAG_2] = 0;
+		} else {
+			inst->hira_out_tag[b->index] = r[LAMA_OUTPUT_TAG];
+		}
+	}
+
 	b->flags &= ~(LAMA_BUF_CODECCONFIG | LAMA_BUF_EOSEQ | LAMA_BUF_DECODEONLY |
 		      LAMA_BUF_CORRUPT | LAMA_BUF_EOS | LAMA_BUF_READONLY |
 		      LAMA_BUF_PERF_MODE | LAMA_BUF_IDRFRAME);
@@ -435,6 +451,24 @@ static void hira_lama_dqbuf(struct msm_vidc_inst *inst, struct v4l2_buffer *b)
 {
 	u32 f = b->flags;
 
+	/*
+	 * Codec2 finds the frame that belongs to a buffer by its tag. The tags
+	 * have another place in the reserved words than here, and there were
+	 * tags of the output buffers too.
+	 */
+	if (inst->hira_c2 && b->index < VIDEO_MAX_FRAME) {
+		u32 *r = b->m.planes[0].reserved;
+
+		if (b->type == INPUT_MPLANE) {
+			r[LAMA_INPUT_TAG] = inst->hira_in_tag[b->index];
+			r[LAMA_OUTPUT_TAG] = 0;
+		} else {
+			r[LAMA_INPUT_TAG] = r[MSM_VIDC_INPUT_TAG_1];
+			r[LAMA_OUTPUT_TAG] = inst->hira_out_tag[b->index];
+		}
+		r[3] = 0;	/* mark data and mark target */
+		r[4] = 0;
+	} else
 	/* the library takes a crop from here if the extradata has none */
 	if (inst->session_type == MSM_VIDC_DECODER && b->type == OUTPUT_MPLANE)
 		memset(&b->m.planes[0].reserved[MSM_VIDC_COMP_RATIO], 0,

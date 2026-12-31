@@ -1626,7 +1626,7 @@ static int msm_comm_update_capabilities(struct msm_vidc_inst *inst)
 }
 
 static void msm_vidc_queue_rbr_event(struct msm_vidc_inst *inst,
-		int fd, u32 offset)
+		int fd, u32 offset, u32 index)
 {
 	struct v4l2_event buf_event = {0};
 	u32 *ptr;
@@ -1635,6 +1635,8 @@ static void msm_vidc_queue_rbr_event(struct msm_vidc_inst *inst,
 	ptr = (u32 *)buf_event.u.data;
 	ptr[0] = fd;
 	ptr[1] = offset;
+	if (inst->hira_c2 && index < VIDEO_MAX_FRAME)
+		ptr[2] = inst->hira_out_tag[index];
 
 	v4l2_event_queue_fh(&inst->event_handler, &buf_event);
 }
@@ -7308,7 +7310,8 @@ void handle_release_buffer_reference(struct msm_vidc_inst *inst,
 		/* send RBR event to client */
 		msm_vidc_queue_rbr_event(inst,
 			mbuf->vvb.vb2_buf.planes[0].m.fd,
-			mbuf->vvb.vb2_buf.planes[0].data_offset);
+			mbuf->vvb.vb2_buf.planes[0].data_offset,
+			mbuf->vvb.vb2_buf.index);
 
 		/* clear RBR_PENDING flag */
 		mbuf->flags &= ~MSM_VIDC_FLAG_RBR_PENDING;

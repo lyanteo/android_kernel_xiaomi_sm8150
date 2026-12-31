@@ -164,6 +164,7 @@ static int msm_v4l2_g_ext_ctrls(struct file *file, void *fh,
 
 	if (!vidc_inst || !hira_lama_mark(vidc_inst))
 		return -ENOTTY;
+	vidc_inst->hira_c2 = true;
 	/* the 4.14 driver supported no control here and still returned success */
 	return 0;
 }
