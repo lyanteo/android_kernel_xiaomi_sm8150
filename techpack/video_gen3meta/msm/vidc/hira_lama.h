@@ -11,6 +11,11 @@
  * hira_lama bit 1: decoder. Only instances that use VIDIOC_S_EXT_CTRLS: the
  *                  4.14 library sets the conceal color that way right after
  *                  open and this driver never had that call.
+ *
+ * The Codec2 library (libqcodec2) of the 4.14 vendors does neither. It uses
+ * VIDIOC_G_EXT_CTRLS to announce its minimum buffer count, for both kinds of
+ * sessions and before anything else that matters, so that call marks the
+ * instance too. The 4.14 driver accepted it and ignored the content.
  */
 #ifndef _HIRA_LAMA_H_
 #define _HIRA_LAMA_H_
@@ -284,16 +289,31 @@ static int hira_lama_s_ctrl_dec(struct msm_vidc_inst *inst, u32 id, s32 value)
 	return hira_lama_set(inst, id, value);
 }
 
+/* mark the instance as a client of the 4.14 interface */
+static bool hira_lama_mark(struct msm_vidc_inst *inst)
+{
+	bool enc = inst->session_type == MSM_VIDC_ENCODER;
+
+	if (inst->hira_lama)
+		return true;
+	if (!(hira_lama & (enc ? 1 : 2)))
+		return false;
+	if (enc) {
+		inst->hira_qp_min = 0;
+		inst->hira_qp_max = 51 << 16 | 51 << 8 | 51;
+	}
+	inst->hira_lama = true;
+	return true;
+}
+
 static bool hira_lama_enc(struct msm_vidc_inst *inst, u32 id)
 {
 	if (!inst || inst->session_type != MSM_VIDC_ENCODER)
 		return false;
-	if (id == V4L2_CID_MPEG_VIDEO_HEADER_MODE && (hira_lama & 1) &&
-	    !inst->hira_lama) {
-		inst->hira_lama = true;
-		inst->hira_qp_min = 0;
-		inst->hira_qp_max = 51 << 16 | 51 << 8 | 51;
-	}
+	/* this driver has no buffer size limit for encoders, Codec2 sets it first */
+	if (id == V4L2_CID_MPEG_VIDEO_HEADER_MODE ||
+	    id == V4L2_CID_MPEG_VIDC_VIDEO_BUFFER_SIZE_LIMIT)
+		hira_lama_mark(inst);
 	return inst->hira_lama;
 }
 

@@ -128,7 +128,7 @@ static int msm_v4l2_g_ctrl(struct file *file, void *fh,
 	return msm_vidc_g_ctrl((void *)vidc_inst, a);
 }
 
-/* only the 4.14 clients use the two calls below, this driver never had them */
+/* only the 4.14 clients use the three calls below, this driver never had them */
 static int msm_v4l2_s_ext_ctrls(struct file *file, void *fh,
 					struct v4l2_ext_controls *a)
 {
@@ -140,8 +140,8 @@ static int msm_v4l2_s_ext_ctrls(struct file *file, void *fh,
 	if (!vidc_inst)
 		return -ENOTTY;
 	dec = vidc_inst->session_type == MSM_VIDC_DECODER;
-	if (dec && (hira_lama & 2))
-		vidc_inst->hira_lama = true;
+	if (dec)
+		hira_lama_mark(vidc_inst);
 	if (!vidc_inst->hira_lama)
 		return -ENOTTY;
 	for (i = 0; i < a->count; i++) {
@@ -154,6 +154,17 @@ static int msm_v4l2_s_ext_ctrls(struct file *file, void *fh,
 			return rc;
 		}
 	}
+	return 0;
+}
+
+static int msm_v4l2_g_ext_ctrls(struct file *file, void *fh,
+					struct v4l2_ext_controls *a)
+{
+	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
+
+	if (!vidc_inst || !hira_lama_mark(vidc_inst))
+		return -ENOTTY;
+	/* the 4.14 driver supported no control here and still returned success */
 	return 0;
 }
 
@@ -297,6 +308,7 @@ static const struct v4l2_ioctl_ops msm_v4l2_ioctl_ops = {
 	.vidioc_streamoff = msm_v4l2_streamoff,
 	.vidioc_s_ctrl = msm_v4l2_s_ctrl,
 	.vidioc_g_ctrl = msm_v4l2_g_ctrl,
+	.vidioc_g_ext_ctrls = msm_v4l2_g_ext_ctrls,
 	.vidioc_s_ext_ctrls = msm_v4l2_s_ext_ctrls,
 	.vidioc_s_parm = msm_v4l2_s_parm,
 	.vidioc_queryctrl = msm_v4l2_queryctrl,
