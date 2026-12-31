@@ -68,6 +68,58 @@
 #include "../hira_mask.h"
 
 #ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
+#define HIRA_HIDDEN_SID_MAX 32
+static u32 hira_hidden_sids[HIRA_HIDDEN_SID_MAX];
+static int hira_hidden_sid_count;
+static DEFINE_SPINLOCK(hira_hidden_sid_lock);
+
+static void hira_clear_hidden_sids(void)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&hira_hidden_sid_lock, flags);
+	hira_hidden_sid_count = 0;
+	spin_unlock_irqrestore(&hira_hidden_sid_lock, flags);
+}
+
+/* Cache SIDs of hidden root-framework contexts so normal AVC/access queries
+ * only compare integers instead of allocating context strings on every call.
+ * Called with policy_rwlock held.
+ */
+static bool hira_sid_is_hidden(struct policydb *policydb, struct sidtab *sidtab,
+			       u32 sid)
+{
+	struct context *ctx;
+	char *s = NULL;
+	u32 len = 0;
+	bool hidden = false;
+	int i;
+	unsigned long flags;
+
+	spin_lock_irqsave(&hira_hidden_sid_lock, flags);
+	for (i = 0; i < hira_hidden_sid_count; i++) {
+		if (hira_hidden_sids[i] == sid) {
+			spin_unlock_irqrestore(&hira_hidden_sid_lock, flags);
+			return true;
+		}
+	}
+	spin_unlock_irqrestore(&hira_hidden_sid_lock, flags);
+
+	ctx = sidtab_search(sidtab, sid);
+	if (!ctx || context_struct_to_string(policydb, ctx, &s, &len))
+		return false;
+	hidden = hira_is_hidden_ctx(s);
+	kfree(s);
+
+	if (hidden) {
+		spin_lock_irqsave(&hira_hidden_sid_lock, flags);
+		if (hira_hidden_sid_count < HIRA_HIDDEN_SID_MAX)
+			hira_hidden_sids[hira_hidden_sid_count++] = sid;
+		spin_unlock_irqrestore(&hira_hidden_sid_lock, flags);
+	}
+	return hidden;
+}
+
 static bool hira_mask_av(struct policydb *policydb, struct sidtab *sidtab,
 			 u32 ssid, u32 tsid, u16 tclass,
 			 struct av_decision *avd);
@@ -1116,25 +1168,17 @@ static bool hira_mask_av(struct policydb *policydb, struct sidtab *sidtab,
 			 struct av_decision *avd)
 {
 	struct context *sctx, *tctx;
-	char *sstr = NULL, *tstr = NULL;
-	u32 slen = 0, tlen = 0;
 	bool hide = false;
 
 	if (!hira_mask_should_hide())
 		return false;
 
+	if (hira_sid_is_hidden(policydb, sidtab, ssid) ||
+	    hira_sid_is_hidden(policydb, sidtab, tsid))
+		hide = true;
+
 	sctx = sidtab_search(sidtab, ssid);
 	tctx = sidtab_search(sidtab, tsid);
-	if (sctx && !context_struct_to_string(policydb, sctx, &sstr, &slen)) {
-		if (hira_is_hidden_ctx(sstr))
-			hide = true;
-		kfree(sstr);
-	}
-	if (!hide && tctx && !context_struct_to_string(policydb, tctx, &tstr, &tlen)) {
-		if (hira_is_hidden_ctx(tstr))
-			hide = true;
-		kfree(tstr);
-	}
 	/* Hide the injected system_server execmem allow from app UID queries.
 	 * Return early (caller sends avd from avd_init: allowed=0) so the
 	 * normal policy computation cannot re-add the permission.
@@ -2315,6 +2359,9 @@ int security_load_policy(struct selinux_state *state, void *data, size_t len)
 		}
 
 		state->ss->sidtab = newsidtab;
+#ifdef CONFIG_KSU_SUSFS_SELINUX_MASK
+		hira_clear_hidden_sids();
+#endif
 		security_load_policycaps(state);
 		selinux_mark_initialized(state);
 		seqno = ++state->ss->latest_granting;
