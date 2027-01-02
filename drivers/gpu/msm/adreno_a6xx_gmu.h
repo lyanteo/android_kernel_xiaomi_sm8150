@@ -245,6 +245,12 @@ struct gmu_memdesc *reserve_gmu_kernel_block(struct a6xx_gmu_device *gmu,
 int a6xx_build_rpmh_tables(struct adreno_device *adreno_dev);
 
 /**
+ * a6xx_gpu_tuning_init - Add the gpu_tuning file to sysfs
+ * @adreno_dev: Pointer to the adreno device
+ */
+void a6xx_gpu_tuning_init(struct adreno_device *adreno_dev);
+
+/**
  * a6xx_gmu_gx_is_on - Check if GX is on
  * @device: Pointer to KGSL device
  *

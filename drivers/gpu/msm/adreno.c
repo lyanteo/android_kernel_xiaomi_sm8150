@@ -1623,6 +1623,9 @@ int adreno_device_probe(struct platform_device *pdev,
 
 	kgsl_pwrscale_init(device, pdev, CONFIG_QCOM_ADRENO_DEFAULT_GOVERNOR);
 
+	if (adreno_is_a640v2(adreno_dev))
+		a6xx_gpu_tuning_init(adreno_dev);
+
 	/* Initialize coresight for the target */
 	adreno_coresight_init(adreno_dev);
 

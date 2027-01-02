@@ -469,3 +469,153 @@ int a6xx_build_rpmh_tables(struct adreno_device *adreno_dev)
 
 	return build_bw_table(adreno_dev);
 }
+
+/*
+ * gpu_tuning: change the frequency and voltage of a power level while the
+ * phone runs, to find out what this chip can do. The GMU gets the table on
+ * every start of the GPU, so a power cycle applies it. Nothing is stored: after
+ * a restart of the phone the values of the device tree are back.
+ */
+#define GPU_TUNING_MAX_FREQ	900000000
+
+static struct {
+	u32 freq[KGSL_MAX_PWRLEVELS];
+	u32 corner[KGSL_MAX_PWRLEVELS];
+	bool saved;
+} gpu_tuning_boot;
+
+struct gpu_tuning_req {
+	u32 level;
+	u32 freq;
+	u32 corner;
+	bool reset;
+	int ret;
+};
+
+static int gpu_tuning_build(struct adreno_device *adreno_dev)
+{
+	struct rpmh_arc_vals gx_arc, mx_arc;
+	int ret = rpmh_arc_cmds(&gx_arc, "gfx.lvl");
+
+	if (!ret)
+		ret = rpmh_arc_cmds(&mx_arc, "mx.lvl");
+
+	return ret ? ret : setup_gx_arc_votes(adreno_dev, &gx_arc, &mx_arc);
+}
+
+static void gpu_tuning_set(struct kgsl_device *device, u32 level, u32 freq,
+		u32 corner)
+{
+	device->pwrctrl.pwrlevels[level].gpu_freq = freq;
+	device->pwrctrl.pwrlevels[level].voltage_level = corner;
+	device->pwrscale.freq_table[level] = freq;
+}
+
+/* The GPU is off and the device mutex is held */
+static void gpu_tuning_apply(struct adreno_device *adreno_dev, void *priv)
+{
+	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
+	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
+	struct gpu_tuning_req *req = priv;
+	u32 old_freq, old_corner, i;
+
+	if (req->reset) {
+		for (i = 0; i < pwr->num_pwrlevels; i++)
+			gpu_tuning_set(device, i, gpu_tuning_boot.freq[i],
+				gpu_tuning_boot.corner[i]);
+		req->ret = gpu_tuning_build(adreno_dev);
+		return;
+	}
+
+	/* The levels have to stay in descending order */
+	if ((req->level && req->freq >=
+			pwr->pwrlevels[req->level - 1].gpu_freq) ||
+		(req->level + 1 < pwr->num_pwrlevels && req->freq <=
+			pwr->pwrlevels[req->level + 1].gpu_freq)) {
+		req->ret = -ERANGE;
+		return;
+	}
+
+	old_freq = pwr->pwrlevels[req->level].gpu_freq;
+	old_corner = pwr->pwrlevels[req->level].voltage_level;
+
+	gpu_tuning_set(device, req->level, req->freq, req->corner);
+	req->ret = gpu_tuning_build(adreno_dev);
+	if (req->ret) {
+		gpu_tuning_set(device, req->level, old_freq, old_corner);
+		gpu_tuning_build(adreno_dev);
+	}
+}
+
+static ssize_t gpu_tuning_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct kgsl_device *device = dev_get_drvdata(dev);
+	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
+	struct rpmh_arc_vals gx_arc;
+	ssize_t n = 0;
+	int i;
+
+	mutex_lock(&device->mutex);
+	for (i = 0; i < pwr->num_pwrlevels; i++)
+		n += scnprintf(buf + n, PAGE_SIZE - n, "%d %u %u\n", i,
+			pwr->pwrlevels[i].gpu_freq,
+			pwr->pwrlevels[i].voltage_level);
+	mutex_unlock(&device->mutex);
+
+	if (!rpmh_arc_cmds(&gx_arc, "gfx.lvl")) {
+		n += scnprintf(buf + n, PAGE_SIZE - n, "rail");
+		for (i = 0; i < gx_arc.num; i++)
+			n += scnprintf(buf + n, PAGE_SIZE - n, " %u",
+				gx_arc.val[i]);
+		n += scnprintf(buf + n, PAGE_SIZE - n, "\n");
+	}
+
+	return n;
+}
+
+static ssize_t gpu_tuning_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct kgsl_device *device = dev_get_drvdata(dev);
+	struct gpu_tuning_req req = { .ret = -EINVAL };
+	int ret;
+
+	if (!gpu_tuning_boot.saved)
+		return -ENODEV;
+
+	if (sysfs_streq(buf, "reset"))
+		req.reset = true;
+	else if (sscanf(buf, "%u %u %u", &req.level, &req.freq,
+			&req.corner) != 3 ||
+		req.level >= device->pwrctrl.num_pwrlevels ||
+		req.freq > GPU_TUNING_MAX_FREQ ||
+		req.corner < RPMH_REGULATOR_LEVEL_MIN_SVS ||
+		req.corner > RPMH_REGULATOR_LEVEL_TURBO_L1)
+		return -EINVAL;
+
+	ret = adreno_power_cycle(ADRENO_DEVICE(device), gpu_tuning_apply,
+		&req);
+	if (!ret)
+		ret = req.ret;
+
+	return ret ? ret : count;
+}
+
+static DEVICE_ATTR(gpu_tuning, 0600, gpu_tuning_show, gpu_tuning_store);
+
+void a6xx_gpu_tuning_init(struct adreno_device *adreno_dev)
+{
+	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
+	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
+	int i;
+
+	for (i = 0; i < pwr->num_pwrlevels; i++) {
+		gpu_tuning_boot.freq[i] = pwr->pwrlevels[i].gpu_freq;
+		gpu_tuning_boot.corner[i] = pwr->pwrlevels[i].voltage_level;
+	}
+	gpu_tuning_boot.saved = true;
+
+	if (device_create_file(device->dev, &dev_attr_gpu_tuning))
+		dev_warn(device->dev, "No gpu_tuning\n");
+}
