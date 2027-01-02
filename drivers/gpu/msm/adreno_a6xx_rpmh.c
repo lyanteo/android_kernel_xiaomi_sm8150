@@ -308,13 +308,14 @@ static int setup_gx_arc_votes(struct adreno_device *adreno_dev,
 	u32 index;
 	u16 vlvl_tbl[MAX_GX_LEVELS];
 	u32 gx_votes[MAX_GX_LEVELS];
+	u16 highest = 0;
 	int ret, i;
 
 	/* Add the zero powerlevel for the perf table */
 	table->gpu_level_num = device->pwrctrl.num_pwrlevels + 1;
 
-	if (table->gpu_level_num > pri_rail->num ||
-		table->gpu_level_num > ARRAY_SIZE(vlvl_tbl)) {
+	/* Several frequencies may share one voltage level of the rail */
+	if (table->gpu_level_num > ARRAY_SIZE(vlvl_tbl)) {
 		dev_err(&gmu->pdev->dev,
 			"Defined more GPU DCVS levels than RPMh can support\n");
 		return -ERANGE;
@@ -322,11 +323,15 @@ static int setup_gx_arc_votes(struct adreno_device *adreno_dev,
 
 	memset(vlvl_tbl, 0, sizeof(vlvl_tbl));
 
+	for (i = 0; i < pri_rail->num; i++)
+		highest = max(highest, pri_rail->val[i]);
+
 	table->gx_votes[0].freq = 0;
 
 	/* GMU power levels are in ascending order */
 	for (index = 1, i = pwr->num_pwrlevels - 1; i >= 0; i--, index++) {
-		vlvl_tbl[index] = pwr->pwrlevels[i].voltage_level;
+		vlvl_tbl[index] = min_t(u32, pwr->pwrlevels[i].voltage_level,
+				highest);
 		table->gx_votes[index].freq = pwr->pwrlevels[i].gpu_freq / 1000;
 	}
 

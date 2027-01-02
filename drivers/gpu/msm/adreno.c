@@ -835,6 +835,53 @@ static void adreno_build_opp_table(struct device *dev, struct kgsl_pwrctrl *pwr)
 		dev_pm_opp_add(dev, pwr->pwrlevels[i].gpu_freq, 0);
 }
 
+/*
+ * The 4.14 device trees of sm8150 keep the voltage corners of the GPU in a
+ * table of their own instead of in every power level, and overclocking tools
+ * such as KonaBess only know that layout for this chip. The corners in there
+ * are one higher than the RPMh level, as in the 4.14 bindings.
+ */
+static int adreno_of_get_voltage_level(struct kgsl_device *device,
+		struct device_node *level, u32 freq, u32 *voltage)
+{
+	struct device_node *table, *opp;
+	u64 hz, best_hz = U64_MAX;
+	u32 corner, best = 0, highest = 0;
+
+	if (!of_property_read_u32(level, "qcom,level", voltage)) {
+		*voltage &= ~1U;
+		return 0;
+	}
+
+	table = of_find_node_by_name(NULL, "gpu_opp_table_v2");
+	if (!table)
+		return -EINVAL;
+
+	/* Without an exact match take the corner of the next higher frequency */
+	for_each_child_of_node(table, opp) {
+		if (of_property_read_u64(opp, "opp-hz", &hz) ||
+			of_property_read_u32(opp, "opp-microvolt", &corner))
+			continue;
+
+		highest = max(highest, corner);
+		if (hz >= freq && hz < best_hz) {
+			best_hz = hz;
+			best = corner;
+		}
+	}
+	of_node_put(table);
+
+	if (!highest)
+		return -EINVAL;
+
+	if (best_hz != freq)
+		dev_warn(device->dev, "%pOF: no voltage for %u Hz, using %u\n",
+			level, freq, best ? best : highest);
+
+	*voltage = (best ? best : highest) & ~1U;
+	return 0;
+}
+
 static int adreno_of_parse_pwrlevels(struct adreno_device *adreno_dev,
 		struct device_node *node)
 {
@@ -867,9 +914,10 @@ static int adreno_of_parse_pwrlevels(struct adreno_device *adreno_dev,
 		if (!freq)
 			continue;
 
-		ret = of_property_read_u32(child, "qcom,level", &voltage);
+		ret = adreno_of_get_voltage_level(device, child, freq,
+			&voltage);
 		if (ret) {
-			dev_err(device->dev, "%pOF: Unable to read qcom,level\n",
+			dev_err(device->dev, "%pOF: Unable to find the voltage level\n",
 				child);
 			goto out;
 		}
@@ -987,8 +1035,9 @@ static int adreno_of_get_pwrlevels(struct adreno_device *adreno_dev,
 		struct device_node *parent)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
-	struct device_node *node, *child;
+	struct device_node *node, *child, *match = NULL, *first = NULL;
 	unsigned int bin = 0;
+	int ret;
 
 	node = of_find_node_by_name(parent, "qcom,gpu-pwrlevel-bins");
 	if (node == NULL)
@@ -999,33 +1048,42 @@ static int adreno_of_get_pwrlevels(struct adreno_device *adreno_dev,
 		if (of_property_read_u32(child, "qcom,speed-bin", &bin))
 			continue;
 
+		if (!first)
+			first = of_node_get(child);
+
 		if (bin == device->speed_bin) {
-			int ret;
-
-			ret = adreno_of_parse_pwrlevels(adreno_dev, child);
-			if (ret) {
-				of_node_put(child);
-				return ret;
-			}
-
-			adreno_of_get_initial_pwrlevel(&device->pwrctrl, child);
-
-			/*
-			 * Check for global throttle-pwrlevel first and override
-			 * with speedbin specific one if found.
-			 */
-			adreno_of_get_limits(adreno_dev, parent);
-			adreno_of_get_limits(adreno_dev, child);
-
-			of_node_put(child);
-			return 0;
+			match = child;
+			break;
 		}
 	}
 
-	dev_err(&device->pdev->dev,
-		"GPU speed_bin:%d mismatch for efused bin:%d\n",
-		device->speed_bin, bin);
-	return -ENODEV;
+	/* An edited table may lack this bin, the first one is the slowest */
+	if (!match && first) {
+		dev_err(&device->pdev->dev,
+			"No power levels for speed_bin %d, using the first ones\n",
+			device->speed_bin);
+		match = of_node_get(first);
+	}
+	of_node_put(first);
+	of_node_put(node);
+
+	if (!match)
+		return -ENODEV;
+
+	ret = adreno_of_parse_pwrlevels(adreno_dev, match);
+	if (!ret) {
+		adreno_of_get_initial_pwrlevel(&device->pwrctrl, match);
+
+		/*
+		 * Check for global throttle-pwrlevel first and override
+		 * with speedbin specific one if found.
+		 */
+		adreno_of_get_limits(adreno_dev, parent);
+		adreno_of_get_limits(adreno_dev, match);
+	}
+
+	of_node_put(match);
+	return ret;
 }
 
 static void
